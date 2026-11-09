@@ -68,7 +68,7 @@ test('reject fixture for absent alert',()=>{
   assert.equal(r.validScenario,false);assert.deepEqual(r.deliveryRecords,[]);
 });
 test('forged V96 snapshot cannot generate deliveries',()=>{
-  const x=snap();x.secret='PRIVATE_PHONE';
+  const x={...snap(),secret:'PRIVATE_PHONE'};
   const r=simulateV137DualChannel(x);
   assert.equal(r.validInput,false);assert.deepEqual(r.deliveryRecords,[]);
   assert.doesNotMatch(JSON.stringify(r),/PRIVATE_PHONE/);
