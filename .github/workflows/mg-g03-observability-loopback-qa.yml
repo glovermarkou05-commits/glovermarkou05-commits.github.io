@@ -1,0 +1,45 @@
+name: MG G03 Observability real loopback QA no delivery
+on:
+  push:
+    branches:
+      - qa/mg-g02-v115-timeouts-20261205
+    paths:
+      - .github/workflows/mg-g03-observability-loopback-qa.yml
+      - apps/mg-web-studio-cloud/tests/g03-real-loopback-private-alerts-qa.cjs
+permissions:
+  contents: read
+concurrency:
+  group: mg-g03-private-observability-qa
+  cancel-in-progress: false
+jobs:
+  real-loopback-dry-run:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g02-v115-timeouts-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    defaults:
+      run:
+        working-directory: apps/mg-web-studio-cloud
+        shell: bash
+    steps:
+      - name: Checkout QA isolated source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup Node22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Verify syntax
+        run: node --check tests/g03-real-loopback-private-alerts-qa.cjs
+      - name: Run local HTTP and observe privacy-safe alerts
+        env:
+          G03_LAB_SCOPE: MG_G03_LOOPBACK_OBSERVABILITY_ONLY
+        run: |
+          set -euo pipefail
+          node tests/g03-real-loopback-private-alerts-qa.cjs
+      - name: No delivery no production
+        if: always()
+        run: |
+          echo 'OBS-01..04 no formal approval. No real providers, WhatsApp, email or storage.'
+          echo 'No Supabase, no deploy, no durable log retention or independent A3 traffic.'
+          echo 'V67 0/32 PASS formal; PR7 draft; production NO_GO.'
