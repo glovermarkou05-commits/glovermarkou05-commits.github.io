@@ -1,0 +1,87 @@
+name: MG G02 V115 adapter PG17 isolated cancellation QA
+on:
+  push:
+    branches:
+      - qa/mg-g02-v115-timeouts-20261205
+    paths:
+      - .github/workflows/mg-g02-v115-pg17-cancellation-qa.yml
+      - apps/mg-web-studio-cloud/tests/g02-v115-pg17-cancellation-qa.test.cjs
+permissions:
+  contents: read
+concurrency:
+  group: mg-g02-v115-isolated-qa
+  cancel-in-progress: false
+jobs:
+  v115-adapter-timeouts:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g02-v115-timeouts-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_PASSWORD: g02-disposable-admin-public-fixture
+          POSTGRES_DB: qa_ledger
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qa_ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/mg-web-studio-cloud
+    steps:
+      - name: Checkout isolated QA without credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax preflight
+        run: node --check tests/g02-v115-pg17-cancellation-qa.test.cjs
+      - name: Install integrity-locked test PostgreSQL client
+        run: |
+          set -euo pipefail
+          npm ci --prefix qa/v116-pg-driver --ignore-scripts --no-audit --no-fund
+          node -e 'const p=require("./qa/v116-pg-driver/node_modules/pg/package.json");if(p.version!=="8.23.1")process.exit(2)'
+      - name: Apply synthetic roles and V110 V111 in disposable service
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger -c \
+            'CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN;'
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger < proposals/v110-private-mfa-ledger-review-only.sql
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger < proposals/v111-insert-only-ledger-writer-review.sql
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger <<'SQL'
+          CREATE ROLE mg_v118_ci_backend LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+            PASSWORD 'g02-disposable-backend-public-fixture';
+          GRANT mg_auth_ledger_writer TO mg_v118_ci_backend
+            WITH ADMIN FALSE, INHERIT FALSE, SET TRUE;
+          SQL
+      - name: Verify V115 real SQL cancellation rollback and bounded sample
+        env:
+          CI: 'true'
+          G02_V115_SCOPE: MG_G02_V115_PG17_DISPOSABLE_ONLY
+          G02_PG_HOST: '127.0.0.1'
+          G02_PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          G02_PG_DB: qa_ledger
+          G02_PG_ADMIN_PASSWORD: g02-disposable-admin-public-fixture
+          G02_PG_BACKEND_PASSWORD: g02-disposable-backend-public-fixture
+          NODE_PATH: ${{ github.workspace }}/apps/mg-web-studio-cloud/qa/v116-pg-driver/node_modules
+        run: |
+          set -euo pipefail
+          node tests/g02-v115-pg17-cancellation-qa.test.cjs
+          echo 'G02_V115_CI: SQL lab complete, no production changes'
+      - name: Preserve NO_GO state
+        if: always()
+        run: |
+          echo 'G02 real PG17 CI is disposable and isolated from Supabase.'
+          echo 'No real Auth, no commercial transaction, no actual ingress or high load.'
+          echo 'G02 LAB ONLY. V67 0/32 PASS formal. PR7 draft. Production NO_GO.'
