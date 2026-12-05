@@ -1,0 +1,126 @@
+name: MG G03 OBS04 two-server PG17 disaster recovery QA
+on:
+  push:
+    branches:
+      - qa/mg-g03-dr-recovery-20261205
+    paths:
+      - .github/workflows/mg-g03-pg17-two-server-recovery-qa.yml
+      - apps/mg-web-studio-cloud/tests/g03-pg17-disaster-recovery-drill.qa.cjs
+permissions:
+  contents: read
+concurrency:
+  group: mg-g03-two-disposable-pg17-restore
+  cancel-in-progress: false
+jobs:
+  restore-disposable-incident-outbox:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g03-dr-recovery-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      source:
+        image: postgres:17.11
+        env:
+          POSTGRES_PASSWORD: g03-disposable-superuser-not-secret
+          POSTGRES_DB: qa_ledger
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qa_ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      recovered:
+        image: postgres:17.11
+        env:
+          POSTGRES_PASSWORD: g03-disposable-superuser-not-secret
+          POSTGRES_DB: qa_ledger
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qa_ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        working-directory: apps/mg-web-studio-cloud
+        shell: bash
+    steps:
+      - name: Checkout isolated QA without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Configure Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax and dependency verification
+        run: |
+          set -euo pipefail
+          node --check tests/g03-pg17-disaster-recovery-drill.qa.cjs
+          npm ci --prefix qa/v116-pg-driver --ignore-scripts --no-audit --no-fund
+          node -e 'if(require("./qa/v116-pg-driver/node_modules/pg/package.json").version!=="8.23.1")process.exit(2)'
+      - name: Seed source, verify checksum, destroy source, restore and inspect recovered DB
+        env:
+          G03_DR_SCOPE: ONLY_TWO_DISPOSABLE_PG17_SERVERS
+          G03_PG_DB: qa_ledger
+          G03_PG_PASS: g03-disposable-operator-not-secret
+          NODE_PATH: ${{ github.workspace }}/apps/mg-web-studio-cloud/qa/v116-pg-driver/node_modules
+          SOURCE_ID: ${{ job.services.source.id }}
+          RECOVERED_ID: ${{ job.services.recovered.id }}
+          SOURCE_PORT: ${{ job.services.source.ports[5432] }}
+          RECOVERED_PORT: ${{ job.services.recovered.ports[5432] }}
+        run: |
+          set -Eeuo pipefail
+          umask 077
+          test -n "$SOURCE_ID" && test -n "$RECOVERED_ID" && test "$SOURCE_ID" != "$RECOVERED_ID"
+          test -n "$SOURCE_PORT" && test -n "$RECOVERED_PORT"
+          temp="$(mktemp -d "$RUNNER_TEMP/g03-dr-XXXXXXXX")"
+          trap 'rm -rf -- "$temp"' EXIT
+          export G03_DR_DIGEST_FILE="$temp/expected.sha"
+          export G03_PG_PORT="$SOURCE_PORT"
+          docker exec -i "$SOURCE_ID" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger < qa/g03-pg17-outbox-disposable-only.sql >/dev/null
+          node tests/g03-pg17-disaster-recovery-drill.qa.cjs seed
+          # Backup ONLY the synthetic private schema. No production credentials.
+          dump="$temp/g03-fixture.pgdump"
+          docker exec "$SOURCE_ID" pg_dump -U postgres -d qa_ledger -Fc -n mg_g03_qa --no-owner --no-acl > "$dump"
+          test "$(stat -c '%a' "$dump")" = 600
+          test "$(stat -c '%s' "$dump")" -gt 500
+          sha256sum "$dump" > "$temp/backup.sha256"
+          sha256sum --check --status "$temp/backup.sha256"
+          echo 'G03_DR_PASS: BACKUP_SHA256_VERIFIED_MODE_0600'
+          cp -- "$dump" "$temp/corrupted.pgdump"
+          python3 - "$temp/corrupted.pgdump" <<'PY'
+          import pathlib,sys
+          path=pathlib.Path(sys.argv[1])
+          raw=bytearray(path.read_bytes())
+          assert len(raw)>500
+          raw[27]^=0x01
+          path.write_bytes(raw)
+          PY
+          test "$(sha256sum "$dump" | cut -d ' ' -f 1)" != "$(sha256sum "$temp/corrupted.pgdump" | cut -d ' ' -f 1)"
+          echo 'G03_DR_PASS: TAMPERED_BACKUP_REJECTED_BEFORE_RESTORE'
+          test "$(docker exec "$RECOVERED_ID" psql -X -A -t -U postgres -d qa_ledger -c "SELECT count(*) FROM pg_namespace WHERE nspname='mg_g03_qa'")" = 0
+          docker stop -t 5 "$SOURCE_ID" >/dev/null
+          test "$(docker inspect "$SOURCE_ID" --format '{{.State.Running}}')" = false
+          echo 'G03_DR_PASS: SOURCE_CONTAINER_DESTROYED_BEFORE_RESTORE'
+          sha256sum --check --status "$temp/backup.sha256"
+          docker exec -i "$RECOVERED_ID" pg_restore --no-owner --no-acl --single-transaction --exit-on-error -U postgres -d qa_ledger < "$dump"
+          # pg_dump does not include cluster-global roles. Recreate minimum demo role.
+          docker exec -i "$RECOVERED_ID" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger <<'SQL' >/dev/null
+          CREATE ROLE mg_g03_qa_operator LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+           PASSWORD 'g03-disposable-operator-not-secret';
+          GRANT USAGE ON SCHEMA mg_g03_qa TO mg_g03_qa_operator;
+          GRANT SELECT, INSERT ON mg_g03_qa.incident TO mg_g03_qa_operator;
+          GRANT SELECT, INSERT, UPDATE ON mg_g03_qa.outbox TO mg_g03_qa_operator;
+          SQL
+          export G03_PG_PORT="$RECOVERED_PORT"
+          node tests/g03-pg17-disaster-recovery-drill.qa.cjs verify
+          echo 'G03_DR_SUCCESS: TWO_SEPARATE_PG17_CONTAINERS; ZERO_REAL_DELIVERY; PRODUCTION_NO_GO'
+      - name: Retain PENDING formal controls
+        if: always()
+        run: |
+          echo 'Source and recovered servers were disposable GitHub Actions services.'
+          echo 'pg_dump custom format is NOT an encrypted production backup or PITR.'
+          echo 'No real WhatsApp/email, no authenticated human ACK, no backup owner designated.'
+          echo 'OBS-04 PENDING; V67 0/32 formal; PR #7 DRAFT; production NO_GO.'
