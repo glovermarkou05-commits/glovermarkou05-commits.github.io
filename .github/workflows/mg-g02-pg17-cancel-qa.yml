@@ -1,0 +1,30 @@
+name: MG G02 PG17 cancellation isolated QA
+on:
+  push:
+    branches:
+      - qa/mg-g02-pg17-cancel-20261205
+    paths:
+      - .github/workflows/mg-g02-pg17-cancel-qa.yml
+      - apps/mg-web-studio-cloud/qa/g02/ejecutar_pg17_cancelacion_qa.sh
+permissions:
+  contents: read
+concurrency:
+  group: mg-g02-pg17-cancel-only
+  cancel-in-progress: false
+jobs:
+  pg17-cancellation:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g02-pg17-cancel-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Checkout isolated QA
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify syntax
+        run: bash -n apps/mg-web-studio-cloud/qa/g02/ejecutar_pg17_cancelacion_qa.sh
+      - name: Run disposable PostgreSQL 17 QA
+        env:
+          G02_PG17_SCOPE: MG_G02_PG17_CANCEL_DISPOSABLE_ONLY
+          G02_PG17_OWNER_CONSENT: AUTORIZO_PG17_DESECHABLE_G02_SIN_DATOS_REALES
+        run: bash apps/mg-web-studio-cloud/qa/g02/ejecutar_pg17_cancelacion_qa.sh
