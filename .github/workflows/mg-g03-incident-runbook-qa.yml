@@ -1,0 +1,46 @@
+name: MG G03 incident runbook offline QA
+on:
+  push:
+    branches:
+      - qa/mg-g02-v115-timeouts-20261205
+    paths:
+      - .github/workflows/mg-g03-incident-runbook-qa.yml
+      - apps/mg-web-studio-cloud/qa/g03-incident-review-dryrun.cjs
+      - apps/mg-web-studio-cloud/tests/g03-incident-review-dryrun.test.cjs
+permissions:
+  contents: read
+concurrency:
+  group: mg-g03-incident-runbook-only
+  cancel-in-progress: false
+jobs:
+  incident-runbook-offline:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g02-v115-timeouts-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    defaults:
+      run:
+        working-directory: apps/mg-web-studio-cloud
+        shell: bash
+    steps:
+      - name: Checkout isolated QA with no persistent credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax preflight
+        run: |
+          node --check qa/g03-incident-review-dryrun.cjs
+          node --check tests/g03-incident-review-dryrun.test.cjs
+      - name: Run incident runbook tests without providers
+        run: |
+          node --test tests/g03-incident-review-dryrun.test.cjs
+      - name: State V67 and deliveries unchanged
+        if: always()
+        run: |
+          echo 'Incident acknowledgement and delivery are simulated only.'
+          echo 'No owner proxy signing, no backup assignment, no provider connectivity.'
+          echo 'No message sends, no data storage, no application deployment.'
+          echo 'OBS-01 to OBS-04 PENDING, V67 0/32, PR7 draft, production NO_GO.'
