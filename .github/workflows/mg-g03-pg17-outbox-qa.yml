@@ -1,0 +1,83 @@
+name: MG G03 OBS04 durable synthetic PG17 QA
+on:
+  push:
+    branches:
+      - qa/mg-g02-v115-timeouts-20261205
+    paths:
+      - .github/workflows/mg-g03-pg17-outbox-qa.yml
+      - apps/mg-web-studio-cloud/qa/g03-pg17-outbox-disposable-only.sql
+      - apps/mg-web-studio-cloud/qa/g03-pg17-durable-outbox-lab.cjs
+      - apps/mg-web-studio-cloud/tests/g03-pg17-outbox-real-qa.test.cjs
+permissions:
+  contents: read
+concurrency:
+  group: mg-g03-obs04-pg17-isolated-only
+  cancel-in-progress: false
+jobs:
+  pg17-synthetic-outbox:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g02-v115-timeouts-20261205'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 9
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_PASSWORD: g03-disposable-superuser-not-secret
+          POSTGRES_DB: qa_ledger
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qa_ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/mg-web-studio-cloud
+    steps:
+      - name: Checkout isolated QA without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax QA
+        run: |
+          node --check qa/g03-pg17-durable-outbox-lab.cjs
+          node --check tests/g03-pg17-outbox-real-qa.test.cjs
+      - name: Install pinned synthetic DB client
+        run: |
+          set -euo pipefail
+          npm ci --prefix qa/v116-pg-driver --ignore-scripts --no-audit --no-fund
+          node -e 'const p=require("./qa/v116-pg-driver/node_modules/pg/package.json");if(p.version!=="8.23.1")process.exit(2)'
+      - name: Apply only G03 disposable alert tables
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          test -n "$PG_CONTAINER"
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger < qa/g03-pg17-outbox-disposable-only.sql
+          echo 'G03_PG17_SCHEMA_QA_ONLY'
+      - name: Test persisted incident and two channels without actual sends
+        env:
+          CI: 'true'
+          G03_PG_SCOPE: MG_G03_OUTBOX_DISPOSABLE_ONLY
+          G03_PG_HOST: '127.0.0.1'
+          G03_PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          G03_PG_DB: qa_ledger
+          G03_PG_PASS: g03-disposable-operator-not-secret
+          NODE_PATH: ${{ github.workspace }}/apps/mg-web-studio-cloud/qa/v116-pg-driver/node_modules
+        run: |
+          set -euo pipefail
+          node --test --test-concurrency=1 tests/g03-pg17-outbox-real-qa.test.cjs
+          echo 'G03_OBS04_PG17_QA_ONLY_COMPLETED'
+      - name: Preserve hard NO_GO boundary
+        if: always()
+        run: |
+          echo 'All alert states are SIMULATED. No real WhatsApp/email/API provider calls.'
+          echo 'No verified human acknowledgement, no backup assignment, no independent A3.'
+          echo 'Disposable PG17 data is intentionally lost when test service stops.'
+          echo 'OBS-04 PENDING. V67 0/32 formal. PR7 DRAFT. Production NO_GO.'
