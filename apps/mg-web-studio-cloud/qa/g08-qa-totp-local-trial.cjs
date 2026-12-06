@@ -1,0 +1,261 @@
+'use strict';
+// G08. This module does NOTHING on import. Optional --live runs only on the
+// owner's local, interactive terminal, never CI, deployment or production.
+// REST endpoints are the official Supabase Auth v1 interface. No service_role.
+// Auth experiment != V98 trustworthy fresh-MFA / revocation-atomic gate.
+const QA_PROJECT_REF='tbfhiqkivsoeuudlpkgi';
+const QA_ORIGIN='https://tbfhiqkivsoeuudlpkgi.supabase.co';
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const JWT_MAX=8192;
+const has=Object.prototype.hasOwnProperty;
+const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const validJwt=x=>typeof x==='string'&&x.length>=20&&x.length<=JWT_MAX;
+const validId=x=>typeof x==='string'&&UUID.test(x);
+const outcome=(code,more={})=>Object.freeze({ok:false,code,ownerAuthorized:false,
+ productionAuthorized:false,...more});
+const pass=(code,more={})=>Object.freeze({ok:true,code,ownerAuthorized:false,
+ productionAuthorized:false,...more});
+function createG08QaAuthTransport({projectRef,publishableKey,fetchImpl}={}){
+ if(projectRef!==QA_PROJECT_REF||
+  typeof publishableKey!=='string'||
+  !(publishableKey.startsWith('sb_publishable_')||
+   /^eyJ[A-Za-z0-9_-]+\./.test(publishableKey))||
+  publishableKey.length>4096||typeof fetchImpl!=='function')
+  throw new TypeError('G08_REQUIRES_QA_REF_PUBLIC_KEY_AND_FETCH');
+ return async function request({method,path,accessToken,body}={}){
+  if(!['GET','POST'].includes(method)||
+   typeof path!=='string'||
+   !(/^\/(token\?grant_type=password|user|factors|logout)$/.test(path)||
+    /^\/factors\/[0-9a-f-]{36}\/(challenge|verify)$/.test(path))||
+   (accessToken!==undefined&&!validJwt(accessToken))||
+   (body!==undefined&&!plain(body)))
+   throw new Error('INVALID_QA_AUTH_REQUEST');
+  const url=new URL('/auth/v1'+path,QA_ORIGIN);
+  if(url.origin!==QA_ORIGIN)throw new Error('INVALID_QA_ORIGIN');
+  const headers={apikey:publishableKey,accept:'application/json',
+   'cache-control':'no-store'};
+  if(accessToken)headers.authorization='Bearer '+accessToken;
+  if(body)headers['content-type']='application/json';
+  const result=await fetchImpl(url.toString(),{
+   method,headers,body:body?JSON.stringify(body):undefined,
+   redirect:'error',cache:'no-store',credentials:'omit',
+   signal:AbortSignal.timeout(12000)
+  });
+  if(!result||typeof result.status!=='number'||typeof result.text!=='function')
+   throw new Error('INVALID_QA_AUTH_RESPONSE');
+  const raw=await result.text();
+  if(typeof raw!=='string'||raw.length>65536)throw new Error('AUTH_RESPONSE_TOO_LARGE');
+  let data=null;
+  try{if(raw)data=JSON.parse(raw);}catch{throw new Error('INVALID_JSON');}
+  return {status:result.status,ok:result.status>=200&&result.status<300,data};
+ };
+}
+function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
+ if(scope!=='G08_LOCAL_QA_ONLY'||projectRef!==QA_PROJECT_REF||typeof request!=='function')
+  throw new TypeError('G08_LOCAL_QA_SCOPE_REQUIRED');
+ let token=null,subject=null,factor=null,phase='NEW';
+ const call=async args=>{try{return await request(args);}catch{return null;}};
+ const signedIn=()=>validJwt(token)&&validId(subject);
+
+ async function signIn({email,password}={}){
+  if(phase!=='NEW'||typeof email!=='string'||
+   !/^[^\s@]{1,100}@[^\s@]{1,250}$/.test(email)||
+   typeof password!=='string'||password.length<8||password.length>2048)
+   return outcome('INVALID_SIGNIN_INPUT');
+  phase='LOGIN_PENDING';
+  const login=await call({method:'POST',path:'/token?grant_type=password',
+   body:{email,password}});
+  // Do not keep the password or email in closure, logs, response or files.
+  if(!login?.ok||!plain(login.data)||!validJwt(login.data.access_token)||
+   !plain(login.data.user)||!validId(login.data.user.id)){
+   phase='DENIED';return outcome('LOGIN_UNVERIFIED');
+  }
+  token=login.data.access_token;subject=login.data.user.id;
+  const checked=await call({method:'GET',path:'/user',accessToken:token});
+  if(!checked?.ok||!plain(checked.data)||checked.data.id!==subject){
+   phase='DENIED';return outcome('GET_USER_UNVERIFIED');
+  }
+  phase='SIGNED_IN_AAL_UNCHECKED';
+  return pass('USER_OBSERVED_QA_ONLY');
+ }
+ async function readFactors(){
+  if(phase!=='SIGNED_IN_AAL_UNCHECKED'||!signedIn())
+   return outcome('SIGNED_IN_REQUIRED');
+  const r=await call({method:'GET',path:'/factors',accessToken:token});
+  if(!r?.ok)return outcome('FACTORS_UNAVAILABLE');
+  const rows=Array.isArray(r.data)?r.data:
+   Array.isArray(r.data?.factors)?r.data.factors:
+   Array.isArray(r.data?.totp)?r.data.totp:[];
+  const verified=rows.filter(x=>plain(x)&&x.status==='verified'&&
+   validId(x.id)&&(x.factor_type==='totp'||x.factor_type===undefined));
+  if(verified.length>1)return outcome('MULTIPLE_TOTP_FACTORS_REQUIRE_MANUAL_REVIEW');
+  if(verified.length===1){
+   factor=verified[0].id;phase='FACTOR_SELECTED';
+   return pass('VERIFIED_TOTP_FACTOR_FOUND');
+  }
+  phase='NO_VERIFIED_FACTOR';
+  return outcome('NO_VERIFIED_TOTP_FACTOR');
+ }
+ async function enrollTotp(){
+  // Called only after a local user explicitly passed --enroll.
+  if(phase!=='NO_VERIFIED_FACTOR'||!signedIn())
+   return outcome('ENROLL_NOT_ALLOWED');
+  const r=await call({method:'POST',path:'/factors',accessToken:token,
+   body:{factor_type:'totp',friendly_name:'MG QA G08 owner-only trial'}});
+  if(!r?.ok||!validId(r.data?.id)||
+   typeof r.data?.totp?.secret!=='string'||
+   r.data.totp.secret.length<16||r.data.totp.secret.length>256){
+   return outcome('ENROLL_UNCONFIRMED');
+  }
+  factor=r.data.id;phase='FACTOR_SELECTED';
+  // Secret is intentionally exposed only to the LOCAL caller once, to enter
+  // into the owner's authenticator. Never send it to GitHub/chat/cloud logs.
+  return pass('LOCAL_TOTP_ENROLLMENT_PENDING_VERIFY',{
+   localEnrollmentSecret:r.data.totp.secret
+  });
+ }
+ async function verifyTotp(code){
+  if(phase!=='FACTOR_SELECTED'||!signedIn()||!validId(factor)||
+   typeof code!=='string'||!/^\d{6}$/.test(code))
+   return outcome('INVALID_MFA_INPUT');
+  phase='CHALLENGE_PENDING';
+  const challenge=await call({method:'POST',
+   path:'/factors/'+factor+'/challenge',accessToken:token,body:{}});
+  if(!challenge?.ok||!validId(challenge.data?.id)){
+   phase='DENIED';return outcome('MFA_CHALLENGE_FAILED');
+  }
+  const verified=await call({method:'POST',
+   path:'/factors/'+factor+'/verify',accessToken:token,
+   body:{challenge_id:challenge.data.id,code}});
+  if(!verified?.ok||!validJwt(verified.data?.access_token)){
+   phase='DENIED';return outcome('MFA_VERIFY_FAILED');
+  }
+  // A successful server-side challenge/verify is a genuine interactive MFA
+  // operation only IF run against real QA, not in the CI mock test.
+  const freshToken=verified.data.access_token;
+  const checked=await call({method:'GET',path:'/user',accessToken:freshToken});
+  if(!checked?.ok||checked.data?.id!==subject){
+   phase='DENIED';return outcome('AFTER_MFA_USER_MISMATCH');
+  }
+  token=freshToken;
+  phase='MFA_OBSERVED';
+  return pass('AUTH_TOTP_CHALLENGE_VERIFIED_QA_ONLY',{
+   realSessionRevocationVerified:false,
+   atomicRevocationBeforeCommit:false,
+   ownerOrganizationAuthorizationVerified:false,
+   v67FormalPass:0
+  });
+ }
+ async function signOut(){
+  if(!signedIn()){token=null;subject=null;factor=null;phase='CLOSED';
+   return outcome('NO_ACTIVE_QA_SESSION');}
+  const old=token;
+  const r=await call({method:'POST',path:'/logout',accessToken:old,body:{}});
+  // Clear local references even on a failed request.
+  token=null;subject=null;factor=null;phase='CLOSED';
+  return r?.ok?pass('LOGOUT_ACCEPTED_REFRESH_TOKENS_REVOKED_ONLY',{
+   accessTokenMayRemainValidUntilExpiry:true
+  }):outcome('LOGOUT_UNCONFIRMED_REVIEW_QA_SESSION');
+ }
+ return Object.freeze({
+  signIn,readFactors,enrollTotp,verifyTotp,signOut,
+  state:()=>phase,
+  readiness:Object.freeze({
+   scope:'EXPLICIT_LOCAL_RUN_ONLY',ref:QA_PROJECT_REF,
+   realAuthConnectedByDefault:false,
+   noAuthUserCreatedByScript:true,
+   noProductionWrites:true,
+   noUserOrSecretLogging:true,
+   realMfaVerifiedUntilInteractiveRun:false,
+   formalV67Pass:0,decision:'NO_GO'
+  })
+ });
+}
+async function readTerminal(prompt,{hidden=false,max=2048}={}){
+ const stdin=process.stdin,stdout=process.stdout;
+ if(!stdin.isTTY||typeof stdin.setRawMode!=='function')
+  throw new Error('INTERACTIVE_TTY_REQUIRED');
+ stdout.write(prompt);
+ return new Promise((resolve,reject)=>{
+  let value='',finished=false;
+  const cleanup=()=>{
+   if(finished)return;finished=true;
+   stdin.removeListener('data',onData);stdin.setRawMode(false);
+   stdout.write('\n');
+  };
+  const onData=chunk=>{
+   for(const c of String(chunk)){
+    if(c==='\r'||c==='\n'){cleanup();resolve(value);return;}
+    if(c==='\u0003'){cleanup();reject(new Error('USER_ABORTED'));return;}
+    if(c==='\u007f'||c==='\b'){
+     if(value.length){value=value.slice(0,-1);
+      if(!hidden)stdout.write('\b \b');}
+     continue;
+    }
+    if(c.charCodeAt(0)<32||c.charCodeAt(0)>126)continue;
+    if(value.length>=max){cleanup();reject(new Error('INPUT_TOO_LONG'));return;}
+    value+=c;if(!hidden)stdout.write(c);
+   }
+  };
+  stdin.setEncoding('utf8');stdin.setRawMode(true);stdin.resume();
+  stdin.on('data',onData);
+ });
+}
+async function main(){
+ const argv=process.argv.slice(2);
+ if(argv.length===0||argv.includes('--help')){
+  process.stdout.write(
+   'G08 QA: node g08-qa-totp-local-trial.cjs --live [--enroll]\n'+
+   'Solo en terminal local. Debe existir un usuario Auth QA.\n'+
+   'Se requiere MG_QA_PUBLISHABLE_KEY en el entorno local.\n'+
+   'No use service_role ni comparta claves, contraseñas o TOTP.\n');
+  return;
+ }
+ if(argv.some(x=>!['--live','--enroll'].includes(x))||
+    !argv.includes('--live')||process.env.GITHUB_ACTIONS==='true')
+  throw new Error('LOCAL_MANUAL_MODE_ONLY');
+ if(!process.stdin.isTTY)throw new Error('INTERACTIVE_TTY_REQUIRED');
+ const request=createG08QaAuthTransport({
+  projectRef:QA_PROJECT_REF,
+  publishableKey:process.env.MG_QA_PUBLISHABLE_KEY,
+  fetchImpl:globalThis.fetch
+ });
+ const trial=createG08QaLocalTotpTrial({
+  scope:'G08_LOCAL_QA_ONLY',projectRef:QA_PROJECT_REF,request
+ });
+ let password;
+ try{
+  const email=await readTerminal('Correo de cuenta temporal QA: ');
+  password=await readTerminal('Contraseña QA (oculta): ',{hidden:true});
+  const login=await trial.signIn({email,password});
+  password=undefined;
+  process.stdout.write(login.code+'\n');
+  if(!login.ok)return;
+  const factors=await trial.readFactors();
+  process.stdout.write(factors.code+'\n');
+  if(factors.code==='NO_VERIFIED_TOTP_FACTOR'&&argv.includes('--enroll')){
+   const created=await trial.enrollTotp();
+   process.stdout.write(created.code+'\n');
+   if(!created.ok)return;
+   process.stdout.write(
+    'ATENCION: secreto TOTP temporal, solo visible en esta terminal.\n'+
+    'Registre el secreto en su app autenticadora; NO comparta pantallazos.\n'+
+    created.localEnrollmentSecret+'\n');
+  }else if(!factors.ok)return;
+  const code=await readTerminal('Código de 6 dígitos TOTP (oculto): ',
+    {hidden:true,max:6});
+  const verified=await trial.verifyTotp(code);
+  process.stdout.write(verified.code+'\n');
+  if(verified.ok)process.stdout.write(
+   'Prueba Auth + TOTP observada solo en QA; NO acredita V98, V67, ni producción.\n');
+ }finally{
+  password=undefined;
+  const status=await trial.signOut();
+  process.stdout.write(status.code+'\n');
+ }
+}
+if(require.main===module){
+ main().catch(()=>{process.stderr.write('G08_FAILED_CLOSED_NO_SECRETS_PRINTED\n');
+  process.exitCode=2;});
+}
+module.exports={createG08QaAuthTransport,createG08QaLocalTotpTrial,QA_PROJECT_REF};
