@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const {before,after}=require('node:test');
-const {Pool}=require('pg'),{createServer}=require('node:http');
+const {Pool}=require('pg'),{createServer,request:rawHttpRequest}=require('node:http');
 const {readFileSync}=require('node:fs'),{resolve}=require('node:path');
 const {randomBytes}=require('node:crypto');
 const {createTrustedAssuranceAdapterV98}=require('../server/v98-trusted-assurance-adapter.cjs');
@@ -147,7 +147,15 @@ test('07 filtered HTTP calls return only server-filtered A2 rows',async()=>{
  assert.equal(bad.status,400);
 });
 test('08 invalid host, other origin and cross-site requests blocked',async()=>{
- assert.equal((await request('/qa/csrf',{headers:{Host:'evil.example'}})).status,403);
+ const rawBadHost=await new Promise((resolve,reject)=>{
+  const u=new URL(base);
+  const req=rawHttpRequest({hostname:'127.0.0.1',port:Number(u.port),path:'/qa/csrf',
+   method:'GET',headers:{Host:'evil.example',Cookie:cookie}},response=>{
+    response.resume();response.on('end',()=>resolve(response.statusCode));
+  });
+  req.once('error',reject);req.end();
+ });
+ assert.equal(rawBadHost,403);
  assert.equal((await request('/qa/csrf',{headers:{Origin:'https://evil.invalid'}})).status,403);
  assert.equal((await request('/qa/csrf',{headers:{'Sec-Fetch-Site':'cross-site'}})).status,403);
 });
