@@ -285,3 +285,116 @@ test('28 pending unverified TOTP is not silently duplicated',async()=>{
  assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
  assert.equal(calls.some(x=>x.method==='POST'&&x.path==='/factors'),false);
 });
+
+// G10 regression suite: exercise the REAL transport allowlist and state machine
+// together. Earlier mocked the state machine request() directly and missed a
+// method/path bug that only surfaced on the owner's QA terminal.
+test('29 REAL transport explicitly allows POST factors with scoped JWT',async()=>{
+ const calls=[];
+ const req=createG08QaAuthTransport({projectRef:QA,publishableKey:'sb_publishable_mock_only',
+  fetchImpl:async(url,options)=>{
+   calls.push({url,options});
+   return {status:200,text:async()=>JSON.stringify({id:FACTOR,totp:{secret:'MOCKFACTORSECRETNOTREAL000000'}})};
+  }
+ });
+ const r=await req({method:'POST',path:'/factors',accessToken:JWT1,
+  body:{factor_type:'totp',friendly_name:'MG QA G08 owner-only trial'}});
+ assert.equal(r.ok,true);
+ assert.equal(r.data.id,FACTOR);
+ assert.equal(calls.length,1);
+ assert.equal(new URL(calls[0].url).origin,'https://'+QA+'.supabase.co');
+ assert.equal(new URL(calls[0].url).pathname,'/auth/v1/factors');
+ assert.equal(calls[0].options.method,'POST');
+ assert.equal(calls[0].options.headers.authorization,'Bearer '+JWT1);
+ assert.equal(JSON.parse(calls[0].options.body).factor_type,'totp');
+});
+test('30 GET factors and POST user are rejected before network',async()=>{
+ let requests=0;
+ const req=createG08QaAuthTransport({projectRef:QA,publishableKey:'sb_publishable_mock_only',
+  fetchImpl:async()=>{requests++;return{status:200,text:async()=>''};}});
+ for(const x of [
+  {method:'GET',path:'/factors'},
+  {method:'POST',path:'/user'},
+  {method:'GET',path:'/factors/'+FACTOR+'/challenge'},
+  {method:'POST',path:'/admin/users'},
+  {method:'POST',path:'/logout?scope=global'},
+  {method:'POST',path:'/factors/foo/challenge'},
+  {method:'POST',path:'/factors?factor_type=totp'}
+ ])await assert.rejects(()=>req(x),/INVALID_QA_AUTH_REQUEST/);
+ assert.equal(requests,0);
+});
+test('31 end-to-end FAKE network login, enroll, challenge, verify and local logout',async()=>{
+ let factorPresent=false;
+ const calls=[];
+ const secret='SYNTHETICFAKESECRETDOESNOTWORK';
+ const fetchImpl=async (url,options)=>{
+  const path=url.replace('https://'+QA+'.supabase.co/auth/v1','');
+  calls.push({path,method:options.method});
+  let status=200,data={};
+  switch(path){
+   case '/token?grant_type=password':data={access_token:JWT1,user:{id:SUBJECT}};break;
+   case '/user':data={id:SUBJECT,factors:factorPresent?
+      [{id:FACTOR,status:'unverified',factor_type:'totp'}]:[]};break;
+   case '/factors':
+    factorPresent=true;
+    assert.equal(options.method,'POST');
+    assert.equal(JSON.parse(options.body).factor_type,'totp');
+    data={id:FACTOR,totp:{secret}};break;
+   case '/factors/'+FACTOR+'/challenge':data={id:CHALLENGE};break;
+   case '/factors/'+FACTOR+'/verify':
+    assert.equal(JSON.parse(options.body).code,'123456');
+    data={access_token:JWT2};break;
+   case '/logout?scope=local':status=204;break;
+   default:throw new Error('Unexpected FAKE path '+path);
+  }
+  return {status,text:async()=>status===204?'':JSON.stringify(data)};
+ };
+ const request=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_synthetic_key',
+  fetchImpl
+ });
+ const trial=createG08QaLocalTotpTrial({
+  scope:'G08_LOCAL_QA_ONLY',projectRef:QA,request
+ });
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).code,'USER_OBSERVED_QA_ONLY');
+ assert.equal((await trial.readFactors()).code,'NO_VERIFIED_TOTP_FACTOR');
+ const enroll=await trial.enrollTotp();
+ assert.equal(enroll.code,'LOCAL_TOTP_ENROLLMENT_PENDING_VERIFY');
+ assert.equal(enroll.localEnrollmentSecret,secret);
+ const verified=await trial.verifyTotp('123456');
+ assert.equal(verified.code,'AUTH_TOTP_CHALLENGE_VERIFIED_QA_ONLY');
+ assert.equal(verified.ownerAuthorized,false);
+ assert.equal(verified.atomicRevocationBeforeCommit,false);
+ assert.equal((await trial.signOut()).code,'LOGOUT_ACCEPTED_REFRESH_TOKENS_REVOKED_ONLY');
+ assert.deepEqual(calls.map(x=>x.path),[
+  '/token?grant_type=password','/user','/user','/factors',
+  '/factors/'+FACTOR+'/challenge','/factors/'+FACTOR+'/verify',
+  '/user','/logout?scope=local']);
+});
+test('32 broken transport from G09 would fail this regression',async()=>{
+ const fake=async (url,options)=>{
+  if(url.endsWith('/auth/v1/factors'))throw Error('fake not reachable');
+  return {status:200,text:async()=>JSON.stringify({id:SUBJECT})};
+ };
+ const request=createG08QaAuthTransport({projectRef:QA,publishableKey:'sb_publishable_mock',fetchImpl:fake});
+ await assert.rejects(()=>request({method:'POST',path:'/factors',accessToken:JWT1,
+  body:{factor_type:'totp'}}),/fake not reachable/);
+ // If the allowlist blocks this path before fetch(), above would throw
+ // INVALID_QA_AUTH_REQUEST instead. The current code must reach fetch().
+});
+test('33 HTTP 4xx on enrollment fails closed, never claims TOTP',async()=>{
+ const fake=async (url,options)=>{
+  const path=url.replace('https://'+QA+'.supabase.co/auth/v1','');
+  const data=path==='/token?grant_type=password'?
+   {access_token:JWT1,user:{id:SUBJECT}}:
+   path==='/user'?{id:SUBJECT,factors:[]}:{code:'mfa_error'};
+  return {status:path==='/factors'?400:200,text:async()=>JSON.stringify(data)};
+ };
+ const req=createG08QaAuthTransport({projectRef:QA,publishableKey:'sb_publishable_mock',fetchImpl:fake});
+ const trial=createG08QaLocalTotpTrial({scope:'G08_LOCAL_QA_ONLY',projectRef:QA,request:req});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'NO_VERIFIED_TOTP_FACTOR');
+ const enrolled=await trial.enrollTotp();
+ assert.equal(enrolled.code,'ENROLL_UNCONFIRMED');
+ assert.equal(enrolled.ownerAuthorized,false);
+});
