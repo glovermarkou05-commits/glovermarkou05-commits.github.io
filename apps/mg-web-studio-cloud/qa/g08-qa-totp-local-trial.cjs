@@ -5,7 +5,7 @@
 // Auth experiment != V98 trustworthy fresh-MFA / revocation-atomic gate.
 const QA_PROJECT_REF='tbfhiqkivsoeuudlpkgi';
 const QA_ORIGIN='https://tbfhiqkivsoeuudlpkgi.supabase.co';
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const JWT_MAX=8192;
 const has=Object.prototype.hasOwnProperty;
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
@@ -26,7 +26,7 @@ function createG08QaAuthTransport({projectRef,publishableKey,fetchImpl}={}){
   if(!['GET','POST'].includes(method)||
    typeof path!=='string'||
    !(/^\/(token\?grant_type=password|user|factors|logout)$/.test(path)||
-    /^\/factors\/[0-9a-f-]{36}\/(challenge|verify)$/.test(path))||
+    /^\/factors\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(challenge|verify)$/i.test(path))||
    (accessToken!==undefined&&!validJwt(accessToken))||
    (body!==undefined&&!plain(body)))
    throw new Error('INVALID_QA_AUTH_REQUEST');
@@ -57,7 +57,10 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
  const call=async args=>{try{return await request(args);}catch{return null;}};
  const signedIn=()=>validJwt(token)&&validId(subject);
 
- async function signIn({email,password}={}){
+ async function signIn(input={}){
+  if(!plain(input)||Object.keys(input).sort().join(',')!=='email,password')
+   return outcome('INVALID_SIGNIN_INPUT');
+  const {email,password}=input;
   if(phase!=='NEW'||typeof email!=='string'||
    !/^[^\s@]{1,100}@[^\s@]{1,250}$/.test(email)||
    typeof password!=='string'||password.length<8||password.length>2048)
@@ -85,7 +88,9 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   if(!r?.ok)return outcome('FACTORS_UNAVAILABLE');
   const rows=Array.isArray(r.data)?r.data:
    Array.isArray(r.data?.factors)?r.data.factors:
-   Array.isArray(r.data?.totp)?r.data.totp:[];
+   Array.isArray(r.data?.totp)?r.data.totp:
+   Array.isArray(r.data?.all)?r.data.all:null;
+  if(!rows)return outcome('FACTORS_UNAVAILABLE');
   const verified=rows.filter(x=>plain(x)&&x.status==='verified'&&
    validId(x.id)&&(x.factor_type==='totp'||x.factor_type===undefined));
   if(verified.length>1)return outcome('MULTIPLE_TOTP_FACTORS_REQUIRE_MANUAL_REVIEW');
