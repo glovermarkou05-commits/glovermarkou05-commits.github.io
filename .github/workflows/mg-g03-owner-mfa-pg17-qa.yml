@@ -65,7 +65,7 @@ jobs:
           BEGIN;
           INSERT INTO mg_g03_qa.incident(window_index,signal,severity) VALUES
             (5201,'A1','HIGH'),(5202,'A1','HIGH'),
-            (5203,'A1','HIGH'),(5204,'A2','MEDIUM');
+            (5203,'A2','MEDIUM'),(5204,'A2','MEDIUM');
           INSERT INTO mg_g03_qa.outbox(window_index,signal,channel)
             SELECT i.window_index,i.signal,c.channel FROM mg_g03_qa.incident i
             CROSS JOIN (VALUES('WHATSAPP_BUSINESS_PLATFORM'),('TRANSACTIONAL_EMAIL')) AS c(channel);
