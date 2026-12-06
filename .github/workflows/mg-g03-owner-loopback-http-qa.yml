@@ -1,0 +1,92 @@
+name: MG G03 owner panel HTTP loopback QA
+on:
+  push:
+    branches:
+      - qa/mg-g03-owner-loopback-http-20261206
+    paths:
+      - .github/workflows/mg-g03-owner-loopback-http-qa.yml
+      - apps/mg-web-studio-cloud/qa/g03-owner-loopback-handler.cjs
+      - apps/mg-web-studio-cloud/qa/g03-connected-owner-panel/**
+      - apps/mg-web-studio-cloud/tests/g03-owner-loopback-http-pg17-qa.test.cjs
+permissions:
+  contents: read
+concurrency:
+  group: mg-g03-owner-loopback-only
+  cancel-in-progress: false
+jobs:
+  localhost-ui-backend-pg17:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g03-owner-loopback-http-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_PASSWORD: g03-disposable-superuser-not-secret
+          POSTGRES_DB: qa_ledger
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qa_ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/mg-web-studio-cloud
+    steps:
+      - name: Checkout isolated QA without stored credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          node --check qa/g03-owner-loopback-handler.cjs
+          node --check qa/g03-connected-owner-panel/panel.js
+          node --check tests/g03-owner-loopback-http-pg17-qa.test.cjs
+      - name: Install pinned PostgreSQL driver (test only)
+        run: |
+          set -euo pipefail
+          npm ci --prefix qa/v116-pg-driver --ignore-scripts --no-audit --no-fund
+          node -e 'if(require("./qa/v116-pg-driver/node_modules/pg/package.json").version!=="8.23.1")process.exit(2)'
+      - name: Create synthetic private DB and least-privilege owner role
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$PG_CONTAINER"
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger < qa/g03-pg17-outbox-disposable-only.sql >/dev/null
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger < qa/g03-owner-panel-mfa-disposable-only.sql >/dev/null
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger <<'SQL'
+          BEGIN;
+          INSERT INTO mg_g03_qa.incident(window_index,signal,severity) VALUES
+            (5201,'A1','HIGH'),(5202,'A1','HIGH'),(5203,'A2','MEDIUM'),(5204,'A2','MEDIUM');
+          INSERT INTO mg_g03_qa.outbox(window_index,signal,channel)
+           SELECT i.window_index,i.signal,c.channel FROM mg_g03_qa.incident i
+           CROSS JOIN (VALUES('WHATSAPP_BUSINESS_PLATFORM'),('TRANSACTIONAL_EMAIL')) AS c(channel);
+          INSERT INTO mg_g03_qa.owner_workflow(window_index,signal)
+            SELECT window_index,signal FROM mg_g03_qa.incident;
+          COMMIT;
+          SQL
+      - name: Test real local HTTP with simulated cookie and V98 and real PG17
+        env:
+          CI: 'true'
+          G03_LOOPBACK_SCOPE: PG17_LOCAL_HTTP_MOCK_MFA_ONLY
+          G03_PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          G03_PG_DB: qa_ledger
+          G03_PG_OWNER_PASSWORD: g03-panel-fake-only-password
+          NODE_PATH: ${{ github.workspace }}/apps/mg-web-studio-cloud/qa/v116-pg-driver/node_modules
+        run: |
+          set -euo pipefail
+          node --test --test-concurrency=1 tests/g03-owner-loopback-http-pg17-qa.test.cjs
+      - name: Keep production and delivery locked
+        if: always()
+        run: |
+          echo 'Only loopback HTTP 127.0.0.1, fake session and trusted-V98 mock attestation were exercised.'
+          echo 'No real Supabase login, authentic human MFA, static site publishing, email or WhatsApp.'
+          echo 'OBS-04 PENDING. V67 0/32 formal. PR #7 DRAFT. Production NO_GO.'
