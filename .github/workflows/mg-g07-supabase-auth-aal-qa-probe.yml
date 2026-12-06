@@ -1,0 +1,41 @@
+name: MG G07 Supabase Auth MFA QA offline probe
+on:
+  push:
+    branches:
+      - qa/mg-g07-supabase-auth-aal-probe-20261206
+    paths:
+      - .github/workflows/mg-g07-supabase-auth-aal-qa-probe.yml
+      - apps/mg-web-studio-cloud/server/g07-supabase-auth-aal-qa-probe.cjs
+      - apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs
+      - apps/mg-web-studio-cloud/docs/G07-SUPABASE-AUTH-AAL-QA-PROBE-20261206.md
+permissions:
+  contents: read
+concurrency:
+  group: mg-g07-offline-qa
+  cancel-in-progress: false
+jobs:
+  g07-offline-auth-aal-probe:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g07-supabase-auth-aal-probe-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout QA branch without persisted GitHub credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Set Node 22 runtime
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          node --check apps/mg-web-studio-cloud/server/g07-supabase-auth-aal-qa-probe.cjs
+          node --check apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs
+      - name: Exercise synthetic Auth user and AAL2 observations
+        run: node --test apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs
+      - name: Reinforce no production release
+        if: always()
+        run: |
+          echo 'G07 uses only in-memory mocks. No Supabase Auth tokens, actual logins, MFA codes, data, or external services.'
+          echo 'AAL2 observation is NOT fresh MFA event or atomic session revocation evidence.'
+          echo 'G07 returns authorized=false. V67 0/32, OBS-04 pending; PR #7 DRAFT; production NO_GO.'
