@@ -242,7 +242,7 @@ test('23 factor discovery uses a verified GET /user, never unsupported GET /fact
  assert.equal(calls.some(c=>c.method==='GET'&&c.path==='/factors'),false);
 });
 test('24 unknown factor shape must fail closed, not create extra MFA factor',async()=>{
- const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT})});
+ const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT,factors:{malformed:true}})});
  assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
  assert.equal((await trial.readFactors()).code,'FACTORS_UNAVAILABLE');
  assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
@@ -269,4 +269,19 @@ test('26 transport allows session-only logout, refuses global logout',async()=>{
  assert.ok(paths[0].url.endsWith('/auth/v1/logout?scope=local'));
  await assert.rejects(()=>transport({method:'POST',path:'/logout',accessToken:JWT1,body:{}}),/INVALID_QA_AUTH_REQUEST/);
  await assert.rejects(()=>transport({method:'POST',path:'/logout?scope=global',accessToken:JWT1,body:{}}),/INVALID_QA_AUTH_REQUEST/);
+});
+
+test('27 new QA user with absent factors property treated as no factor',async()=>{
+ const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT})});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'NO_VERIFIED_TOTP_FACTOR');
+ assert.equal(calls.some(x=>x.method==='POST'&&x.path==='/factors'),false);
+});
+test('28 pending unverified TOTP is not silently duplicated',async()=>{
+ const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT,
+  factors:[{id:FACTOR,factor_type:'totp',status:'unverified'}]})});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW');
+ assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
+ assert.equal(calls.some(x=>x.method==='POST'&&x.path==='/factors'),false);
 });
