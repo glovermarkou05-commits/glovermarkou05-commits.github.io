@@ -23,10 +23,15 @@ function createG08QaAuthTransport({projectRef,publishableKey,fetchImpl}={}){
   publishableKey.length>4096||typeof fetchImpl!=='function')
   throw new TypeError('G08_REQUIRES_QA_REF_PUBLIC_KEY_AND_FETCH');
  return async function request({method,path,accessToken,body}={}){
-  if(!['GET','POST'].includes(method)||
-   typeof path!=='string'||
-   !(/^\/(token\?grant_type=password|user|logout\?scope=local)$/.test(path)||
-    /^\/factors\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(challenge|verify)$/i.test(path))||
+  // Method + route are paired. In G09 POST /factors was accidentally
+  // excluded while unit mocks still accepted it; do not regress.
+  const factorFlow=/^\/factors\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(challenge|verify)$/i;
+  const allowed=(method==='POST'&&path==='/token?grant_type=password')||
+   (method==='GET'&&path==='/user')||
+   (method==='POST'&&path==='/factors')||
+   (method==='POST'&&factorFlow.test(path))||
+   (method==='POST'&&path==='/logout?scope=local');
+  if(!allowed||
    (accessToken!==undefined&&!validJwt(accessToken))||
    (body!==undefined&&!plain(body)))
    throw new Error('INVALID_QA_AUTH_REQUEST');
