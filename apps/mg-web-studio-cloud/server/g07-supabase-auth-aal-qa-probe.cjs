@@ -4,7 +4,7 @@
 // This module creates no Supabase client, connection, JWT or credential.
 const QA_REF='tbfhiqkivsoeuudlpkgi';
 const QA_URL='https://tbfhiqkivsoeuudlpkgi.supabase.co';
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const own=Object.prototype.hasOwnProperty;
 const plain=o=>o!==null&&typeof o==='object'&&!Array.isArray(o)&&
  (Object.getPrototypeOf(o)===Object.prototype||Object.getPrototypeOf(o)===null);
