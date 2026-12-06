@@ -230,7 +230,7 @@ async function main(){
  });
  let password;
  try{
-  const email=await readTerminal('Correo de cuenta temporal QA: ');
+  const email=await readTerminal('Correo de cuenta temporal QA (oculto): ',{hidden:true});
   password=await readTerminal('Contraseña QA (oculta): ',{hidden:true});
   const login=await trial.signIn({email,password});
   password=undefined;
