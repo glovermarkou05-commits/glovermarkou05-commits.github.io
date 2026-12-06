@@ -87,9 +87,14 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   // Supabase Auth user.factors is the authoritative source used by the SDK's
   // mfa.listFactors(); /auth/v1/factors supports POST enrollment, not GET.
   const r=await call({method:'GET',path:'/user',accessToken:token});
-  if(!r?.ok||!plain(r.data)||r.data.id!==subject||
-     !Array.isArray(r.data.factors))return outcome('FACTORS_UNAVAILABLE');
-  const rows=r.data.factors;
+  if(!r?.ok||!plain(r.data)||r.data.id!==subject)
+   return outcome('FACTORS_UNAVAILABLE');
+  // SDK listFactors treats missing/null user.factors as [] for new accounts.
+  // But malformed non-array values are a hard failure.
+  const rows=r.data.factors==null ? [] : r.data.factors;
+  if(!Array.isArray(rows))return outcome('FACTORS_UNAVAILABLE');
+  const pending=rows.filter(x=>plain(x)&&x.factor_type==='totp'&&x.status==='unverified');
+  if(pending.length)return outcome('PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW');
   const verified=rows.filter(x=>plain(x)&&x.status==='verified'&&
    validId(x.id)&&(x.factor_type==='totp'||x.factor_type===undefined));
   if(verified.length>1)return outcome('MULTIPLE_TOTP_FACTORS_REQUIRE_MANUAL_REVIEW');
