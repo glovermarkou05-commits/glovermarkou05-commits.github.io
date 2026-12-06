@@ -1,0 +1,94 @@
+name: MG G03 owner panel V98 MFA and PG17 QA
+on:
+  push:
+    branches:
+      - qa/mg-g03-owner-mfa-20261206
+    paths:
+      - .github/workflows/mg-g03-owner-mfa-pg17-qa.yml
+      - apps/mg-web-studio-cloud/qa/g03-owner-panel-mfa-disposable-only.sql
+      - apps/mg-web-studio-cloud/qa/g03-owner-panel-private-mfa-adapter.cjs
+      - apps/mg-web-studio-cloud/tests/g03-owner-panel-v98-pg17-qa.test.cjs
+permissions:
+  contents: read
+concurrency:
+  group: mg-g03-owner-panel-mfa-qa
+  cancel-in-progress: false
+jobs:
+  owner-gate-and-transactional-incident-management:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g03-owner-mfa-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17.11
+        env:
+          POSTGRES_PASSWORD: g03-disposable-superuser-not-secret
+          POSTGRES_DB: qa_ledger
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U postgres -d qa_ledger"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/mg-web-studio-cloud
+    steps:
+      - name: Checkout isolated QA with no stored credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax checks
+        run: |
+          node --check qa/g03-owner-panel-private-mfa-adapter.cjs
+          node --check tests/g03-owner-panel-v98-pg17-qa.test.cjs
+      - name: Pinned synthetic PostgreSQL driver
+        run: |
+          set -euo pipefail
+          npm ci --prefix qa/v116-pg-driver --ignore-scripts --no-audit --no-fund
+          node -e 'if(require("./qa/v116-pg-driver/node_modules/pg/package.json").version!=="8.23.1")process.exit(2)'
+      - name: Apply synthetic incident tables, limited owner role and four fictional incidents
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$PG_CONTAINER"
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger < qa/g03-pg17-outbox-disposable-only.sql >/dev/null
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger < qa/g03-owner-panel-mfa-disposable-only.sql >/dev/null
+          docker exec -i "$PG_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d qa_ledger <<'SQL'
+          BEGIN;
+          INSERT INTO mg_g03_qa.incident(window_index,signal,severity) VALUES
+            (5201,'A1','HIGH'),(5202,'A1','HIGH'),
+            (5203,'A1','HIGH'),(5204,'A2','MEDIUM');
+          INSERT INTO mg_g03_qa.outbox(window_index,signal,channel)
+            SELECT i.window_index,i.signal,c.channel FROM mg_g03_qa.incident i
+            CROSS JOIN (VALUES('WHATSAPP_BUSINESS_PLATFORM'),('TRANSACTIONAL_EMAIL')) AS c(channel);
+          INSERT INTO mg_g03_qa.owner_workflow(window_index,signal)
+            SELECT window_index,signal FROM mg_g03_qa.incident;
+          COMMIT;
+          SQL
+      - name: Execute owner-only private MFA contract and real PG17 transactions
+        env:
+          CI: 'true'
+          G03_OWNER_SCOPE: ONLY_DISPOSABLE_PG17_MOCKED_MFA
+          G03_PG_HOST: '127.0.0.1'
+          G03_PG_PORT: ${{ job.services.postgres.ports[5432] }}
+          G03_PG_DB: qa_ledger
+          G03_PG_OWNER_PASSWORD: g03-panel-fake-only-password
+          NODE_PATH: ${{ github.workspace }}/apps/mg-web-studio-cloud/qa/v116-pg-driver/node_modules
+        run: |
+          set -euo pipefail
+          node --test --test-concurrency=1 tests/g03-owner-panel-v98-pg17-qa.test.cjs
+      - name: Preserve no-production state
+        if: always()
+        run: |
+          echo 'V98 providers were MOCKED; no real Supabase Auth, TOTP, live owner or session revocation tested.'
+          echo 'PostgreSQL was disposable with a fictional login and synthetic incidents.'
+          echo 'No public owner endpoint, no live email/WhatsApp, no main merge or production.'
+          echo 'OBS-04 PENDING. V67 formal 0/32. PR #7 DRAFT. Production NO_GO.'
