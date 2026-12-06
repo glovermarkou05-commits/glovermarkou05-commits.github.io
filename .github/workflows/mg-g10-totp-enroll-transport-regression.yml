@@ -1,0 +1,37 @@
+name: MG G10 TOTP enrollment transport regression
+on:
+  push:
+    branches:
+      - qa/mg-g10-totp-enroll-transport-fix-20261206
+    paths:
+      - .github/workflows/mg-g10-totp-enroll-transport-regression.yml
+      - apps/mg-web-studio-cloud/qa/g08-qa-totp-local-trial.cjs
+      - apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - apps/mg-web-studio-cloud/docs/G10-ENROLL-UNCONFIRMED-ROOT-CAUSE-20261206.md
+permissions:
+  contents: read
+jobs:
+  offline-transports-mock:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g10-totp-enroll-transport-fix-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout QA without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Validate syntax
+        run: |
+          node --check apps/mg-web-studio-cloud/qa/g08-qa-totp-local-trial.cjs
+          node --check apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - name: Run QA Auth mock transport plus state machine regression
+        run: node --test apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - name: No live project changes or release
+        if: always()
+        run: |
+          echo "Only synthetic responses were used in this workflow, not actual Supabase MFA."
+          echo "Main untouched; PR-7 DRAFT; V67 formal zero of 32; production NO_GO."
