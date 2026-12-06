@@ -1,0 +1,33 @@
+name: MG G09 corrected MFA discovery - offline QA
+on:
+  push:
+    branches:
+      - qa/mg-g09-totp-factor-endpoint-hardening-20261206
+    paths:
+      - .github/workflows/mg-g09-totp-endpoint-hardening.yml
+      - apps/mg-web-studio-cloud/qa/g08-qa-totp-local-trial.cjs
+      - apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - apps/mg-web-studio-cloud/docs/G09-TOTP-FACTOR-DISCOVERY-20261206.md
+permissions:
+  contents: read
+jobs:
+  verify-readonly-offline:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g09-totp-factor-endpoint-hardening-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax
+        run: |
+          node --check apps/mg-web-studio-cloud/qa/g08-qa-totp-local-trial.cjs
+          node --check apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - name: Simulated Auth MFA and local logout
+        run: node --test apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - name: Strict NO_GO
+        if: always()
+        run: echo 'NO external Auth calls. No users, email, SMS, actual TOTP or secrets. PR #7 DRAFT; V67 0/32; production NO_GO.'
