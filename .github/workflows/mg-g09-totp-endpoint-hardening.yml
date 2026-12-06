@@ -30,4 +30,6 @@ jobs:
         run: node --test apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
       - name: Strict NO_GO
         if: always()
-        run: echo 'NO external Auth calls. No users, email, SMS, actual TOTP or secrets. PR #7 DRAFT; V67 0/32; production NO_GO.'
+        run: |
+          echo "No external Auth calls, users, email, SMS, actual TOTP or secrets."
+          echo "PR-7 remains DRAFT; V67 0/32 formal; production NO_GO."
