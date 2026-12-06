@@ -1,0 +1,39 @@
+name: MG G06 Supabase Auth QA read-only evidence
+on:
+  push:
+    branches:
+      - qa/mg-g06-real-qa-readonly-preflight-20261206
+    paths:
+      - .github/workflows/mg-g06-qa-readonly-evidence.yml
+      - apps/mg-web-studio-cloud/docs/G06-SUPABASE-AUTH-QA-READONLY-20261206.md
+      - apps/mg-web-studio-cloud/qa/g06-real-qa-readonly-preflight.sql
+      - apps/mg-web-studio-cloud/tests/g06-qa-readonly-evidence.test.cjs
+permissions:
+  contents: read
+concurrency:
+  group: mg-g06-evidence-static
+  cancel-in-progress: false
+jobs:
+  offline-no-database:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g06-real-qa-readonly-preflight-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Check no-connection preflight syntax
+        run: node --check apps/mg-web-studio-cloud/tests/g06-qa-readonly-evidence.test.cjs
+      - name: Validate evidence statements and safety boundaries
+        run: node --test apps/mg-web-studio-cloud/tests/g06-qa-readonly-evidence.test.cjs
+      - name: Preserve production hold
+        if: always()
+        run: |
+          echo 'GitHub checks only local text and test code. There is no Supabase connector or SQL execution in this workflow.'
+          echo 'G06 live SQL was SELECT-only and already executed separately against dedicated QA.'
+          echo 'No Auth test user or real MFA. OBS-04 pending, V67 0/32 formal, PR #7 DRAFT; production NO_GO.'
