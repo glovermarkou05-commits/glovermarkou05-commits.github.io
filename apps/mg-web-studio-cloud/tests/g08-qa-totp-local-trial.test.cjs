@@ -227,6 +227,7 @@ test('21 import does not run network and readiness preserves hard hold',()=>{
 test('22 script has explicit opt-in terminal run, no prod or secret logging',()=>{
  const source=fs.readFileSync(path.resolve(__dirname,'../qa/g08-qa-totp-local-trial.cjs'),'utf8');
  assert.match(source,/require\.main===module/);
+ assert.match(source,/Correo de cuenta temporal QA \(oculto\).*hidden:true/);
  assert.match(source,/argv\.includes\('--live'\)/);
  assert.match(source,/process\.env\.GITHUB_ACTIONS==='true'/);
  assert.doesNotMatch(source,/service_role[_-]|sb_secret_[^']+['"]/);
