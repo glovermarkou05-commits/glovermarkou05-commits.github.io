@@ -21,13 +21,13 @@ const setup=(patches={})=>{
  const calls=[];
  const responses={
   'POST /token?grant_type=password':()=>response({access_token:JWT1,user:{id:SUBJECT}}),
-  'GET /user':({accessToken})=>response({id:SUBJECT}),
-  'GET /factors':()=>response(enrolled? [{id:FACTOR,status:'unverified',factor_type:'totp'}]:[]),
+  'GET /user':({accessToken})=>response({id:SUBJECT,
+   factors:enrolled? [{id:FACTOR,status:'unverified',factor_type:'totp'}]:[]}),
   'POST /factors':()=>{enrolled=true;return response({id:FACTOR,
    totp:{secret:'SYNTHETICSECRETDOESNOTWORK'}})},
   ['POST /factors/'+FACTOR+'/challenge']:()=>response({id:CHALLENGE}),
   ['POST /factors/'+FACTOR+'/verify']:()=>{verified=true;return response({access_token:JWT2})},
-  'POST /logout':()=>response({})
+  'POST /logout?scope=local':()=>response({})
  };
  const fake=async params=>{calls.push({...params});const handler=patches[params.method+' '+params.path]??responses[params.method+' '+params.path];return handler?handler(params):null;};
  const trial=createG08QaLocalTotpTrial({scope:'G08_LOCAL_QA_ONLY',projectRef:QA,request:fake});
@@ -59,7 +59,7 @@ test('03 transport pins HTTPS host, rejects arbitrary paths, uses no cookies',as
  assert.equal(captured.options.headers.authorization,'Bearer '+JWT1);
  assert.equal(captured.options.headers['cache-control'],'no-store');
  const old=captured;
- for(const bad of ['/../../admin/users','https://evil.example/x','/admin/users','/factors/foo/verify','/logout?scope=global']){
+ for(const bad of ['/../../admin/users','https://evil.example/x','/admin/users','/factors/foo/verify','/logout?scope=global','/factors']){
   await assert.rejects(()=>transport({method:'GET',path:bad}),/INVALID_QA_AUTH_REQUEST/);
  }
  assert.equal(captured,old);
@@ -110,16 +110,16 @@ test('08 no verified factor cannot pass MFA',async()=>{
  assert.equal((await trial.verifyTotp('123456')).ok,false);
 });
 test('09 verified factor listed by Auth can be selected',async()=>{
- const {trial}=setup({'GET /factors':()=>response([{id:FACTOR,status:'verified',factor_type:'totp'}])});
+ const {trial}=setup({'GET /user':()=>response({id:SUBJECT,factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]})});
  await trial.signIn({email:EMAIL,password:PASSWORD});
  assert.equal((await trial.readFactors()).code,'VERIFIED_TOTP_FACTOR_FOUND');
  assert.equal(trial.state(),'FACTOR_SELECTED');
 });
 test('10 two verified factors require explicit manual review',async()=>{
- const {trial}=setup({'GET /factors':()=>response([
+ const {trial}=setup({'GET /user':()=>response({id:SUBJECT,factors:[
  {id:FACTOR,status:'verified',factor_type:'totp'},
  {id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',status:'verified',factor_type:'totp'}
- ])});
+ ]})});
  await trial.signIn({email:EMAIL,password:PASSWORD});
  assert.equal((await trial.readFactors()).code,'MULTIPLE_TOTP_FACTORS_REQUIRE_MANUAL_REVIEW');
 });
@@ -141,7 +141,7 @@ test('12 enrollment never falls back to untrusted or missing enrollment data',as
  assert.equal((await trial.enrollTotp()).code,'ENROLL_UNCONFIRMED');
 });
 test('13 successful challenge and verify remains non-authorizing',async()=>{
- const {trial,calls}=setup({'GET /factors':()=>response([{id:FACTOR,status:'verified',factor_type:'totp'}])});
+ const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT,factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]})});
  await trial.signIn({email:EMAIL,password:PASSWORD});
  await trial.readFactors();
  const result=await trial.verifyTotp('123456');
@@ -159,7 +159,7 @@ test('13 successful challenge and verify remains non-authorizing',async()=>{
 });
 test('14 failed TOTP blocks access and never authorizes',async()=>{
  const {trial}=setup({
-  'GET /factors':()=>response([{id:FACTOR,status:'verified',factor_type:'totp'}]),
+  'GET /user':()=>response({id:SUBJECT,factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]}),
   ['POST /factors/'+FACTOR+'/verify']:()=>response({error:'bad_code'},false)
  });
  await trial.signIn({email:EMAIL,password:PASSWORD});await trial.readFactors();
@@ -170,14 +170,14 @@ test('14 failed TOTP blocks access and never authorizes',async()=>{
 test('15 after challenge, verified JWT must belong to same signed-in user',async()=>{
  let count=0;
  const {trial}=setup({
-  'GET /factors':()=>response([{id:FACTOR,status:'verified',factor_type:'totp'}]),
-  'GET /user':()=>response({id:(++count>1)?OTHER:SUBJECT})
+  'GET /user':()=>response({id:(++count>2)?OTHER:SUBJECT,
+    factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]})
  });
  await trial.signIn({email:EMAIL,password:PASSWORD});await trial.readFactors();
  assert.equal((await trial.verifyTotp('123456')).code,'AFTER_MFA_USER_MISMATCH');
 });
 test('16 invalid code denied without querying MFA verify endpoint',async()=>{
- const {trial,calls}=setup({'GET /factors':()=>response([{id:FACTOR,status:'verified',factor_type:'totp'}])});
+ const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT,factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]})});
  await trial.signIn({email:EMAIL,password:PASSWORD});await trial.readFactors();
  for(const code of ['123','abcdef','1234567',42,null]){
   assert.equal((await trial.verifyTotp(code)).code,'INVALID_MFA_INPUT');
@@ -186,7 +186,7 @@ test('16 invalid code denied without querying MFA verify endpoint',async()=>{
 });
 test('17 challenge ID absent causes failure closed',async()=>{
  const {trial}=setup({
-  'GET /factors':()=>response([{id:FACTOR,status:'verified',factor_type:'totp'}]),
+  'GET /user':()=>response({id:SUBJECT,factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]}),
   ['POST /factors/'+FACTOR+'/challenge']:()=>response({id:'not-uuid'})
  });
  await trial.signIn({email:EMAIL,password:PASSWORD});await trial.readFactors();
@@ -207,11 +207,11 @@ test('19 signOut forgets local token and does not claim revoked access JWT',asyn
  assert.equal(done.ok,true);
  assert.equal(done.accessTokenMayRemainValidUntilExpiry,true);
  assert.equal(trial.state(),'CLOSED');
- assert.equal(calls.at(-1).path,'/logout');
+ assert.equal(calls.at(-1).path,'/logout?scope=local');
  assert.equal((await trial.signOut()).code,'NO_ACTIVE_QA_SESSION');
 });
 test('20 logout errors do not claim cleanup success',async()=>{
- const {trial}=setup({'POST /logout':()=>response({error:'unavailable'},false)});
+ const {trial}=setup({'POST /logout?scope=local':()=>response({error:'unavailable'},false)});
  await trial.signIn({email:EMAIL,password:PASSWORD});
  assert.equal((await trial.signOut()).code,'LOGOUT_UNCONFIRMED_REVIEW_QA_SESSION');
  assert.equal(trial.state(),'CLOSED');
@@ -232,4 +232,41 @@ test('22 script has explicit opt-in terminal run, no prod or secret logging',()=
  assert.match(source,/process\.env\.GITHUB_ACTIONS==='true'/);
  assert.doesNotMatch(source,/service_role[_-]|sb_secret_[^']+['"]/);
  assert.doesNotMatch(source,/console\.log\(.*(token|password|secret)/i);
+});
+
+test('23 factor discovery uses a verified GET /user, never unsupported GET /factors',async()=>{
+ const {trial,calls}=setup();
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ await trial.readFactors();
+ assert.deepEqual(calls.map(c=>c.path),['/token?grant_type=password','/user','/user']);
+ assert.equal(calls.some(c=>c.method==='GET'&&c.path==='/factors'),false);
+});
+test('24 unknown factor shape must fail closed, not create extra MFA factor',async()=>{
+ const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT})});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'FACTORS_UNAVAILABLE');
+ assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
+ assert.equal(calls.some(c=>c.method==='POST'&&c.path==='/factors'),false);
+});
+test('25 swapped user between login and factor discovery must fail closed',async()=>{
+ let count=0;
+ const {trial,calls}=setup({'GET /user':()=>response({
+  id:(++count===1)?SUBJECT:OTHER,
+  factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]
+ })});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'FACTORS_UNAVAILABLE');
+ assert.equal((await trial.verifyTotp('123456')).ok,false);
+ assert.equal(calls.some(c=>c.path.endsWith('/challenge')),false);
+});
+test('26 transport allows session-only logout, refuses global logout',async()=>{
+ const paths=[];
+ const transport=createG08QaAuthTransport({projectRef:QA,publishableKey:'sb_publishable_example',
+  fetchImpl:async(u,o)=>{paths.push({url:u,method:o.method});return{status:204,text:async()=>''};}
+ });
+ const ok=await transport({method:'POST',path:'/logout?scope=local',accessToken:JWT1,body:{}});
+ assert.equal(ok.ok,true);
+ assert.ok(paths[0].url.endsWith('/auth/v1/logout?scope=local'));
+ await assert.rejects(()=>transport({method:'POST',path:'/logout',accessToken:JWT1,body:{}}),/INVALID_QA_AUTH_REQUEST/);
+ await assert.rejects(()=>transport({method:'POST',path:'/logout?scope=global',accessToken:JWT1,body:{}}),/INVALID_QA_AUTH_REQUEST/);
 });
