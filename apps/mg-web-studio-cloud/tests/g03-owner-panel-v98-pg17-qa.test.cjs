@@ -60,7 +60,7 @@ function adapter({testPool=pool,assurance=trusted(),getToken=()=>TOKEN}={}){
 }
 const overview=()=>adapter().list({signal:'TODOS',status:'TODOS'});
 const change=(windowIndex,action,version,resolutionCode=null,other={})=>
- adapter(other).change({windowIndex,signal:'A1',version,action,resolutionCode});
+ adapter(other).change({windowIndex,signal:(windowIndex===5203||windowIndex===5204)?'A2':'A1',version,action,resolutionCode});
 async function audit(index){
  const r=await pool.query('SELECT action,version_after,result_state,resolution_code FROM mg_g03_qa.owner_audit WHERE window_index=$1 ORDER BY seq',[index]);
  return r.rows;
