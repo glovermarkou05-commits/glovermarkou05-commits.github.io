@@ -25,7 +25,7 @@ function createG08QaAuthTransport({projectRef,publishableKey,fetchImpl}={}){
  return async function request({method,path,accessToken,body}={}){
   if(!['GET','POST'].includes(method)||
    typeof path!=='string'||
-   !(/^\/(token\?grant_type=password|user|factors|logout)$/.test(path)||
+   !(/^\/(token\?grant_type=password|user|logout\?scope=local)$/.test(path)||
     /^\/factors\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(challenge|verify)$/i.test(path))||
    (accessToken!==undefined&&!validJwt(accessToken))||
    (body!==undefined&&!plain(body)))
@@ -84,13 +84,12 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
  async function readFactors(){
   if(phase!=='SIGNED_IN_AAL_UNCHECKED'||!signedIn())
    return outcome('SIGNED_IN_REQUIRED');
-  const r=await call({method:'GET',path:'/factors',accessToken:token});
-  if(!r?.ok)return outcome('FACTORS_UNAVAILABLE');
-  const rows=Array.isArray(r.data)?r.data:
-   Array.isArray(r.data?.factors)?r.data.factors:
-   Array.isArray(r.data?.totp)?r.data.totp:
-   Array.isArray(r.data?.all)?r.data.all:null;
-  if(!rows)return outcome('FACTORS_UNAVAILABLE');
+  // Supabase Auth user.factors is the authoritative source used by the SDK's
+  // mfa.listFactors(); /auth/v1/factors supports POST enrollment, not GET.
+  const r=await call({method:'GET',path:'/user',accessToken:token});
+  if(!r?.ok||!plain(r.data)||r.data.id!==subject||
+     !Array.isArray(r.data.factors))return outcome('FACTORS_UNAVAILABLE');
+  const rows=r.data.factors;
   const verified=rows.filter(x=>plain(x)&&x.status==='verified'&&
    validId(x.id)&&(x.factor_type==='totp'||x.factor_type===undefined));
   if(verified.length>1)return outcome('MULTIPLE_TOTP_FACTORS_REQUIRE_MANUAL_REVIEW');
@@ -155,8 +154,8 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   if(!signedIn()){token=null;subject=null;factor=null;phase='CLOSED';
    return outcome('NO_ACTIVE_QA_SESSION');}
   const old=token;
-  const r=await call({method:'POST',path:'/logout',accessToken:old,body:{}});
-  // Clear local references even on a failed request.
+  const r=await call({method:'POST',path:'/logout?scope=local',accessToken:old,body:{}});
+  // Only this QA session, not every device; clear local references even on error.
   token=null;subject=null;factor=null;phase='CLOSED';
   return r?.ok?pass('LOGOUT_ACCEPTED_REFRESH_TOKENS_REVOKED_ONLY',{
    accessTokenMayRemainValidUntilExpiry:true
