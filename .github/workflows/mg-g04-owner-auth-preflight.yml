@@ -1,0 +1,40 @@
+name: MG G04 owner auth preflight (static, no credentials)
+on:
+  push:
+    branches:
+      - qa/mg-g04-owner-auth-preflight-20261206
+    paths:
+      - .github/workflows/mg-g04-owner-auth-preflight.yml
+      - apps/mg-web-studio-cloud/tests/g04-owner-qa-static-safety.test.cjs
+      - apps/mg-web-studio-cloud/docs/G04-OWNER-REAL-AUTH-PREFLIGHT-20261206.md
+permissions:
+  contents: read
+concurrency:
+  group: mg-g04-owner-auth-preflight-only
+  cancel-in-progress: false
+jobs:
+  g04-static-no-services:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g04-owner-auth-preflight-20261206'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout isolated QA without stored credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Check G04 static test syntax
+        run: node --check apps/mg-web-studio-cloud/tests/g04-owner-qa-static-safety.test.cjs
+      - name: Run G04 synthetic-boundary static regression tests
+        run: node --test apps/mg-web-studio-cloud/tests/g04-owner-qa-static-safety.test.cjs
+      - name: Preserve owner and production safety boundaries
+        if: always()
+        run: |
+          echo 'G04 checks only static repository files: no network, no secrets, no real Supabase, no production.'
+          echo 'G03 18/18 mock QA evidence unchanged; OBS-04 PENDING, V67 formal 0/32, PR #7 DRAFT, production NO_GO.'
