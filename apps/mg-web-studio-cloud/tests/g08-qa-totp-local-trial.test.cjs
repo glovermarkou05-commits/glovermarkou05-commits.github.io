@@ -533,7 +533,7 @@ test('41 rollback path is opt-in, cannot combine enrollment with reset',()=>{
  const source=fs.readFileSync(path.resolve(__dirname,'../qa/g08-qa-totp-local-trial.cjs'),'utf8');
  assert.match(source,/--reset-pending/);
  assert.match(source,/approval!=='BORRAR'/);
- assert.match(source,/argv\.includes\('--enroll'\)&&argv\.includes\('--reset-pending'\)/);
+ assert.match(source,/\['--enroll','--reset-pending','--rotate-exposed'\]\.filter\(x=>argv\.includes\(x\)\)\.length>1/);
  assert.match(source,/method:'DELETE'/);
  assert.match(source,/path:'\/factors\/'\+pendingFactor/);
  assert.match(source,/NO_GO/);
