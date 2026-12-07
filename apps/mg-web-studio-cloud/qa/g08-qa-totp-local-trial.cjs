@@ -81,7 +81,7 @@ function createG08QaAuthTransport({projectRef,publishableKey,fetchImpl}={}){
 function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
  if(scope!=='G08_LOCAL_QA_ONLY'||projectRef!==QA_PROJECT_REF||typeof request!=='function')
   throw new TypeError('G08_LOCAL_QA_SCOPE_REQUIRED');
- let token=null,subject=null,factor=null,pendingFactor=null,phase='NEW';
+ let token=null,subject=null,factor=null,pendingFactor=null,exclusiveVerifiedTotp=false,phase='NEW';
  const call=async args=>{try{return await request(args);}catch{return null;}};
  const signedIn=()=>validJwt(token)&&validId(subject);
 
@@ -135,6 +135,8 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   if(verified.length>1)return outcome('MULTIPLE_TOTP_FACTORS_REQUIRE_MANUAL_REVIEW');
   if(verified.length===1){
    factor=verified[0].id;phase='FACTOR_SELECTED';
+   // Recovery can remove ONLY an exclusive verified TOTP, never a mixed set.
+   exclusiveVerifiedTotp=rows.length===1&&verified[0].factor_type==='totp';
    return pass('VERIFIED_TOTP_FACTOR_FOUND');
   }
   phase='NO_VERIFIED_FACTOR';
@@ -244,19 +246,54 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
    v67FormalPass:0
   });
  }
+ async function removeExposedVerifiedTotp(){
+  // Only after real Auth challenge+verify gave this same user a fresh MFA JWT.
+  // The GoTrue DELETE route itself enforces aal2 for verified factors.
+  if(phase!=='MFA_OBSERVED'||!signedIn()||!validId(factor)||
+     exclusiveVerifiedTotp!==true)
+   return outcome('VERIFIED_TOTP_ROTATION_NOT_ALLOWED');
+  phase='VERIFIED_DELETE_PRECHECK';
+  const user=await call({method:'GET',path:'/user',accessToken:token});
+  const rows=user?.data?.factors;
+  if(!user?.ok||user.data?.id!==subject||!Array.isArray(rows)||
+    rows.length!==1||rows[0]?.id!==factor||
+    rows[0]?.factor_type!=='totp'||rows[0]?.status!=='verified'){
+   phase='BLOCKED';return outcome('VERIFIED_TOTP_ROTATION_NOT_ALLOWED');
+  }
+  const previousFactor=factor;
+  phase='VERIFIED_DELETE_REQUESTED';
+  const removed=await call({
+   method:'DELETE',path:'/factors/'+previousFactor,accessToken:token
+  });
+  if(!removed?.ok){
+   phase='BLOCKED';return outcome('VERIFIED_TOTP_REMOVE_UNCONFIRMED');
+  }
+  const checked=await call({method:'GET',path:'/user',accessToken:token});
+  const newFactors=checked?.data?.factors==null?[]:checked?.data?.factors;
+  if(!checked?.ok||checked.data?.id!==subject||
+    !Array.isArray(newFactors)||newFactors.some(x=>x?.id===previousFactor)){
+   phase='BLOCKED';
+   // A successful DELETE could revoke the session. Review DB counts,
+   // never automatically repeat the request or claim success.
+   return outcome('VERIFIED_TOTP_REMOVE_UNCONFIRMED');
+  }
+  factor=null;exclusiveVerifiedTotp=false;phase='EXPOSED_FACTOR_REMOVED';
+  return pass('EXPOSED_VERIFIED_TOTP_REMOVED_QA_ONLY');
+ }
  async function signOut(){
-  if(!signedIn()){token=null;subject=null;factor=null;pendingFactor=null;phase='CLOSED';
+  if(!signedIn()){token=null;subject=null;factor=null;pendingFactor=null;exclusiveVerifiedTotp=false;phase='CLOSED';
    return outcome('NO_ACTIVE_QA_SESSION');}
   const old=token;
   const r=await call({method:'POST',path:'/logout?scope=local',accessToken:old,body:{}});
   // Only this QA session, not every device; clear local references even on error.
-  token=null;subject=null;factor=null;phase='CLOSED';
+  token=null;subject=null;factor=null;pendingFactor=null;exclusiveVerifiedTotp=false;phase='CLOSED';
   return r?.ok?pass('LOGOUT_ACCEPTED_REFRESH_TOKENS_REVOKED_ONLY',{
    accessTokenMayRemainValidUntilExpiry:true
   }):outcome('LOGOUT_UNCONFIRMED_REVIEW_QA_SESSION');
  }
  return Object.freeze({
-  signIn,readFactors,resetPendingTotp,enrollTotp,verifyTotp,signOut,
+  signIn,readFactors,resetPendingTotp,enrollTotp,verifyTotp,
+  removeExposedVerifiedTotp,signOut,
   state:()=>phase,
   readiness:Object.freeze({
    scope:'EXPLICIT_LOCAL_RUN_ONLY',ref:QA_PROJECT_REF,
@@ -303,15 +340,15 @@ async function main(){
  const argv=process.argv.slice(2);
  if(argv.length===0||argv.includes('--help')){
   process.stdout.write(
-   'G11 QA: node g08-qa-totp-local-trial.cjs --live [--enroll | --reset-pending]\n'+
+   'G13 QA: node g08-qa-totp-local-trial.cjs --live [--enroll | --reset-pending | --rotate-exposed]\n'+
    'Solo en terminal local. Debe existir un usuario Auth QA.\n'+
    'Se requiere MG_QA_PUBLISHABLE_KEY en el entorno local.\n'+
    'No use service_role ni comparta claves, contraseñas o TOTP.\n');
   return;
  }
- if(argv.some(x=>!['--live','--enroll','--reset-pending'].includes(x))||
+ if(argv.some(x=>!['--live','--enroll','--reset-pending','--rotate-exposed'].includes(x))||
     !argv.includes('--live')||
-    (argv.includes('--enroll')&&argv.includes('--reset-pending'))||
+    ['--enroll','--reset-pending','--rotate-exposed'].filter(x=>argv.includes(x)).length>1||
     process.env.GITHUB_ACTIONS==='true')
   throw new Error('LOCAL_MANUAL_MODE_ONLY');
  if(!process.stdin.isTTY)throw new Error('INTERACTIVE_TTY_REQUIRED');
@@ -333,6 +370,23 @@ async function main(){
   if(!login.ok)return;
   const factors=await trial.readFactors();
   process.stdout.write(factors.code+'\n');
+  if(argv.includes('--rotate-exposed')){
+   if(factors.code!=='VERIFIED_TOTP_FACTOR_FOUND')return;
+   const code=await readTerminal('Código actual TOTP QA (oculto): ',
+    {hidden:true,max:6});
+   const verified=await trial.verifyTotp(code);
+   process.stdout.write(verified.code+'\n');
+   if(!verified.ok)return;
+   const approval=await readTerminal(
+    'RETIRAR solo el TOTP verificado expuesto en AUTH QA; escribir ROTAR: ',
+    {max:5});
+   if(approval!=='ROTAR'){
+    process.stdout.write('VERIFIED_TOTP_ROTATION_CANCELLED_QA_ONLY\n');return;
+   }
+   const result=await trial.removeExposedVerifiedTotp();
+   process.stdout.write(result.code+'\n');
+   return;
+  }
   if(argv.includes('--reset-pending')){
    if(factors.code!=='PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW')return;
    const approval=await readTerminal(
