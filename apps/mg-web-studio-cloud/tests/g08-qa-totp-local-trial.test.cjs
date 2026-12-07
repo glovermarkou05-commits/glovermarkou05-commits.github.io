@@ -371,16 +371,23 @@ test('31 end-to-end FAKE network login, enroll, challenge, verify and local logo
   '/factors/'+FACTOR+'/challenge','/factors/'+FACTOR+'/verify',
   '/user','/logout?scope=local']);
 });
-test('32 broken transport from G09 would fail this regression',async()=>{
+test('32 MFA enrollment reaches HTTP transport and sanitizes fetch failure',async()=>{
+ let reached=false;
  const fake=async (url,options)=>{
-  if(url.endsWith('/auth/v1/factors'))throw Error('fake not reachable');
+  if(url.endsWith('/auth/v1/factors')){
+   reached=true;throw Error('SENSITIVE_EMAIL_TOKEN_FAKE_TRANSPORT');
+  }
   return {status:200,text:async()=>JSON.stringify({id:SUBJECT})};
  };
- const request=createG08QaAuthTransport({projectRef:QA,publishableKey:'sb_publishable_mock',fetchImpl:fake});
- await assert.rejects(()=>request({method:'POST',path:'/factors',accessToken:JWT1,
-  body:{factor_type:'totp'}}),/fake not reachable/);
- // If the allowlist blocks this path before fetch(), above would throw
- // INVALID_QA_AUTH_REQUEST instead. The current code must reach fetch().
+ const request=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_mock',fetchImpl:fake});
+ const result=await request({method:'POST',path:'/factors',accessToken:JWT1,
+  body:{factor_type:'totp'}});
+ assert.equal(reached,true);
+ assert.equal(result.ok,false);
+ assert.equal(result.transportCode,'FETCH_FAILED_QA_ONLY');
+ assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_EMAIL_TOKEN_FAKE_TRANSPORT/);
+ // G09's old invalid route would throw BEFORE calling fake(); not here.
 });
 test('33 HTTP 4xx on enrollment fails closed, never claims TOTP',async()=>{
  const fake=async (url,options)=>{
