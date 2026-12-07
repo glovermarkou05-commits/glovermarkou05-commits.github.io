@@ -1,0 +1,50 @@
+name: MG G16 QA AAL2 signed JWT observation - offline
+on:
+  push:
+    branches:
+      - qa/mg-g16-real-jwt-aal2-observation-20261207
+    paths:
+      - .github/workflows/mg-g16-qa-aal2-jwt-observation.yml
+      - apps/mg-web-studio-cloud/server/g16-qa-aal2-jwt-observation.cjs
+      - apps/mg-web-studio-cloud/qa/g16-qa-aal2-existing-factor-live.cjs
+      - apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs
+      - apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs
+      - apps/mg-web-studio-cloud/docs/G16-REAL-AAL2-JWT-QA-NO-V98-CLEARANCE.md
+permissions:
+  contents: read
+jobs:
+  verify-qa-aal2-observation:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g16-real-jwt-aal2-observation-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax checks
+        run: |
+          node --check apps/mg-web-studio-cloud/server/g16-qa-aal2-jwt-observation.cjs
+          node --check apps/mg-web-studio-cloud/qa/g16-qa-aal2-existing-factor-live.cjs
+          node --check apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs
+          node --check apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs
+      - name: Offline regressions V98 G05 G07 G14 G15 G16
+        run: |
+          node --test \
+            apps/mg-web-studio-cloud/tests/v98-trusted-assurance-adapter.test.cjs \
+            apps/mg-web-studio-cloud/tests/g05-owner-identity-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs \
+            apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs \
+            apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs
+      - name: No release clearance
+        if: always()
+        run: |
+          echo "Synthetic credentials/JWT only. NO real MFA, SQL, Auth writes, secrets, deployments or production in CI."
+          echo "AAL2 + signed JWT != active session revocation/owner proof before COMMIT."
+          echo "V67 formal 0/32, OBS-04 PENDING, PR #7 DRAFT, main untouched, production NO_GO."
