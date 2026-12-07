@@ -531,3 +531,138 @@ test('41 rollback path is opt-in, cannot combine enrollment with reset',()=>{
  assert.match(source,/path:'\/factors\/'\+pendingFactor/);
  assert.match(source,/NO_GO/);
 });
+
+test('42 large SVG QR JSON (200 KB) must not be discarded with its TOTP secret',async()=>{
+ const calls=[];
+ const svg='<svg xmlns="http://www.w3.org/2000/svg">'+('x'.repeat(200000))+'</svg>';
+ const secret='JBSWY3DPEHPK3PXP';
+ const transport=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_synthetic',
+  fetchImpl:async(url,opts)=>{
+   calls.push({url,method:opts.method});
+   return {status:200,text:async()=>JSON.stringify({id:FACTOR,totp:{qr_code:svg,secret}})};
+  }
+ });
+ const result=await transport({method:'POST',path:'/factors',accessToken:JWT1,
+  body:{factor_type:'totp',friendly_name:'Synthetic QA'}});
+ assert.equal(result.ok,true);
+ assert.equal(result.status,200);
+ assert.equal(result.data.totp.secret,secret);
+ assert.equal(result.data.totp.qr_code.length,svg.length);
+ assert.equal(calls.length,1);
+});
+test('43 a full MFA enroll through transport accepts a 160 KB SVG payload',async()=>{
+ const bigSVG='<svg>'+('Q'.repeat(160000))+'</svg>';
+ const secret='JBSWY3DPEHPK3PXP';
+ const fetchImpl=async(url)=>{
+  const path=url.replace('https://'+QA+'.supabase.co/auth/v1','');
+  const data=path==='/token?grant_type=password'?
+   {access_token:JWT1,user:{id:SUBJECT}}:
+   path==='/user'?{id:SUBJECT,factors:[]}:
+   path==='/factors'?{id:FACTOR,totp:{qr_code:bigSVG,secret}}:
+   {};
+  return {status:200,text:async()=>JSON.stringify(data)};
+ };
+ const transport=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_synthetic',fetchImpl
+ });
+ const trial=createG08QaLocalTotpTrial({
+  scope:'G08_LOCAL_QA_ONLY',projectRef:QA,request:transport
+ });
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'NO_VERIFIED_TOTP_FACTOR');
+ const r=await trial.enrollTotp();
+ assert.equal(r.code,'LOCAL_TOTP_ENROLLMENT_PENDING_VERIFY');
+ assert.equal(r.localEnrollmentSecret,secret);
+ assert.doesNotMatch(JSON.stringify(r),/<svg>/);
+});
+test('44 excessive > 2MiB Auth response fails closed with safe category, not raw data',async()=>{
+ const huge='<svg>'+('very-sensitive-text'.repeat(130000))+'</svg>';
+ const req=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_synthetic',
+  fetchImpl:async()=>({status:200,text:async()=>JSON.stringify({
+   id:FACTOR,totp:{qr_code:huge,secret:'JBSWY3DPEHPK3PXP'}})})
+ });
+ const result=await req({method:'POST',path:'/factors',accessToken:JWT1,
+  body:{factor_type:'totp'}});
+ assert.equal(result.ok,false);
+ assert.equal(result.status,200);
+ assert.equal(result.transportCode,'AUTH_RESPONSE_TOO_LARGE_QA_ONLY');
+ assert.equal(result.data,null);
+ assert.doesNotMatch(JSON.stringify(result),/JBSWY3DPEHPK3PXP|very-sensitive-text/);
+});
+test('45 fetch timeout is categorized; exception message/stack are never exposed',async()=>{
+ const err=new Error('SENSITIVE_EMAIL_PASSWORD_TOKEN_HERE');err.name='TimeoutError';
+ const req=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_synthetic',
+  fetchImpl:async()=>{throw err;}
+ });
+ const result=await req({method:'POST',path:'/factors',accessToken:JWT1,body:{}});
+ assert.equal(result.ok,false);
+ assert.equal(result.status,0);
+ assert.equal(result.transportCode,'FETCH_TIMEOUT_QA_ONLY');
+ assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_EMAIL_PASSWORD_TOKEN_HERE/);
+});
+test('46 response text read error is categorized, never printed or treated as HTTP 4xx',async()=>{
+ const req=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_synthetic',
+  fetchImpl:async()=>({status:200,text:async()=>{throw Error('VERY_SECRET_PAYLOAD')}})
+ });
+ const result=await req({method:'POST',path:'/factors',accessToken:JWT1,body:{}});
+ assert.equal(result.ok,false);
+ assert.equal(result.status,200);
+ assert.equal(result.transportCode,'RESPONSE_READ_FAILED_QA_ONLY');
+ assert.doesNotMatch(JSON.stringify(result),/VERY_SECRET/);
+});
+test('47 invalid JSON from enrollment cannot leak raw text or be retried in same session',async()=>{
+ const fetchImpl=async url=>{
+  const path=url.replace('https://'+QA+'.supabase.co/auth/v1','');
+  const d=path==='/token?grant_type=password'?
+   JSON.stringify({access_token:JWT1,user:{id:SUBJECT}}):
+   path==='/user'?JSON.stringify({id:SUBJECT,factors:[]}):
+   '{malformed SENSITIVE_EMAIL_JWT';
+  return {status:200,text:async()=>d};
+ };
+ const req=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_synthetic',fetchImpl
+ });
+ const trial=createG08QaLocalTotpTrial({
+  scope:'G08_LOCAL_QA_ONLY',projectRef:QA,request:req
+ });
+ await trial.signIn({email:EMAIL,password:PASSWORD});await trial.readFactors();
+ const first=await trial.enrollTotp();
+ assert.equal(first.code,'ENROLL_UNCONFIRMED');
+ assert.equal(first.reason,'INVALID_JSON_QA_ONLY');
+ assert.equal(first.httpStatus,200);
+ assert.doesNotMatch(JSON.stringify(first),/SENSITIVE_EMAIL_JWT/);
+ assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
+});
+test('48 actual HTTP rejection remains distinct from a transport exception',async()=>{
+ const req=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_synthetic',
+  fetchImpl:async()=>({status:403,text:async()=>JSON.stringify({code:'auth_error',
+   message:'SENSITIVE_EMAIL_TOKEN'})})
+ });
+ const result=await req({method:'POST',path:'/factors',accessToken:JWT1,body:{}});
+ assert.equal(result.ok,false);
+ assert.equal(result.status,403);
+ const {trial}=setup({'POST /factors':()=>result});
+ await trial.signIn({email:EMAIL,password:PASSWORD});await trial.readFactors();
+ const enrolled=await trial.enrollTotp();
+ assert.equal(enrolled.reason,'HTTP_REJECTED_QA_ONLY');
+ assert.equal(enrolled.httpStatus,403);
+ assert.doesNotMatch(JSON.stringify(enrolled),/SENSITIVE_EMAIL_TOKEN/);
+ assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
+});
+test('49 malformed enrollment IDs fail closed and cannot auto enroll again',async()=>{
+ let n=0;
+ const {trial}=setup({'POST /factors':()=>{n++;return {
+  ok:true,status:200,data:{id:'not-a-valid-factor-id',
+   totp:{secret:'JBSWY3DPEHPK3PXP'}}};}});
+ await trial.signIn({email:EMAIL,password:PASSWORD});await trial.readFactors();
+ const result=await trial.enrollTotp();
+ assert.equal(result.reason,'INVALID_FACTOR_ID_QA_ONLY');
+ assert.equal(result.httpStatus,200);
+ assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
+ assert.equal(n,1);
+});
