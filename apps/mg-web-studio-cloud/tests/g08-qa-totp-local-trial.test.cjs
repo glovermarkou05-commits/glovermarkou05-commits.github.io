@@ -4,7 +4,8 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
-const {createG08QaAuthTransport,createG08QaLocalTotpTrial,QA_PROJECT_REF}=
+const {createG08QaAuthTransport,createG08QaLocalTotpTrial,
+ showTotpSecretPrivately,QA_PROJECT_REF}=
  require('../qa/g08-qa-totp-local-trial.cjs');
 const QA='tbfhiqkivsoeuudlpkgi';
 const SUBJECT='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -784,4 +785,55 @@ test('55 CLI rotation requires local ROTAR and excludes other modes',()=>{
  assert.match(source,/--live/);
  assert.match(source,/process\.env\.GITHUB_ACTIONS==='true'/);
  assert.doesNotMatch(source,/console\.log\(.*(token|secret|password)/i);
+});
+
+test('56 Windows local dialog gets seed ONLY in child stdin, not PowerShell transcript or arguments',()=>{
+ const secret='JBSWY3DPEHPK3PXP';
+ let invoked=0;
+ const result=showTotpSecretPrivately(secret,{platform:'win32',
+  spawnImpl:(exe,args,options)=>{
+   invoked++;
+   assert.equal(exe,'powershell.exe');
+   assert.ok(args.includes('-NoProfile'));
+   assert.ok(args.includes('-NonInteractive'));
+   assert.ok(args.includes('-STA'));
+   assert.ok(args.includes('-Command'));
+   assert.doesNotMatch(JSON.stringify(args),new RegExp(secret));
+   assert.equal(options.input,secret+'\n');
+   assert.deepEqual(options.stdio,['pipe','ignore','ignore']);
+   assert.equal(options.windowsHide,false);
+   assert.ok(options.timeout>=30000);
+   return {status:0};
+  }
+ });
+ assert.equal(invoked,1);
+ assert.equal(result.code,'PRIVATE_TOTP_DIALOG_SHOWN_QA_ONLY');
+ assert.doesNotMatch(JSON.stringify(result),new RegExp(secret));
+});
+test('57 no Windows UI, invalid secret and child exit errors fail closed',()=>{
+ const secret='JBSWY3DPEHPK3PXP';
+ let invocations=0;
+ const spawnImpl=()=>{invocations++;return {status:0};};
+ for(const s of ['','','invalid with space','NOT_BASE32?']){
+  const r=showTotpSecretPrivately(s,{platform:'win32',spawnImpl});
+  assert.equal(r.code,'PRIVATE_TOTP_DIALOG_UNAVAILABLE_QA_ONLY');
+ }
+ assert.equal(showTotpSecretPrivately(secret,{platform:'linux',spawnImpl}).ok,false);
+ assert.equal(invocations,0);
+ const failed=showTotpSecretPrivately(secret,{platform:'win32',spawnImpl:()=>({status:7})});
+ assert.equal(failed.code,'PRIVATE_TOTP_DIALOG_UNAVAILABLE_QA_ONLY');
+ const exception=showTotpSecretPrivately(secret,{platform:'win32',
+  spawnImpl:()=>{throw new Error('SENSITIVE_QA_SECRET');}});
+ assert.equal(exception.code,'PRIVATE_TOTP_DIALOG_UNAVAILABLE_QA_ONLY');
+ assert.doesNotMatch(JSON.stringify(exception),/SENSITIVE_QA_SECRET/);
+});
+test('58 CLI never concatenates or prints the newly generated secret on stdout',()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../qa/g08-qa-totp-local-trial.cjs'),'utf8');
+ assert.match(source,/showTotpSecretPrivately\(created\.localEnrollmentSecret\)/);
+ assert.match(source,/process\.stdout\.write\(shown\.code\+'\\n'\)/);
+ assert.doesNotMatch(source,/created\.localEnrollmentSecret\+'\\n'/);
+ assert.doesNotMatch(source,/console\.log\(created\.localEnrollmentSecret\)/);
+ assert.match(source,/NoProfile/);
+ assert.match(source,/MessageBox/);
+ assert.match(source,/stdio:\['pipe','ignore','ignore'\]/);
 });
