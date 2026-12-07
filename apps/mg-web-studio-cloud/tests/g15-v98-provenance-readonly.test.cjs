@@ -170,7 +170,7 @@ test('12 offline QA Auth response success never means organization OWNER',async(
  assert.equal(result.atomicRevocationBeforeCommit,false);
  assert.equal((await trial.signOut()).ok,true);
 });
-test('13 V98's explicit readiness remains NO_GO even if injected tests pass',()=>{
+test("13 V98 readiness remains NO_GO even if injected tests pass",()=>{
  const adapter=v98();
  assert.equal(adapter.readiness.productionAuthorized,false);
  assert.equal(adapter.readiness.realMfaProofConnected,false);
