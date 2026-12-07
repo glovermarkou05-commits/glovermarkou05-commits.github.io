@@ -26,8 +26,11 @@ function createG16QaExistingFactorProbe({scope,projectRef,request,readTotp,getJw
   try{
    const signed=await safeRequest({method:'POST',path:'/token?grant_type=password',
     body:{email,password}});
-   if(!signed?.ok||!validJwt(signed.data?.access_token)||
-      !validId(signed.data?.user?.id))return emit('LOGIN_UNVERIFIED_QA_ONLY');
+   if(!signed?.ok)return emit('LOGIN_HTTP_UNVERIFIED_QA_ONLY');
+   if(!validJwt(signed.data?.access_token))
+    return emit('LOGIN_TOKEN_UNAVAILABLE_QA_ONLY');
+   if(!validId(signed.data?.user?.id))
+    return emit('LOGIN_USER_ID_UNAVAILABLE_QA_ONLY');
    token=signed.data.access_token;subject=signed.data.user.id;
    const user=await safeRequest({method:'GET',path:'/user',accessToken:token});
    if(!user?.ok||user.data?.id!==subject)return emit('GET_USER_UNVERIFIED_QA_ONLY');
