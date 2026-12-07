@@ -35,7 +35,14 @@ function setup(overrides={}){
   request:async req=>{
    requests.push(req);
    const f=route[req.method+' '+req.path];
-   return f?f(req):null;
+   const reply=f?f(req):null;
+   if(req.path==='/token?grant_type=password'){
+    assert.equal(reply?.ok,true);
+    assert.equal(typeof reply?.data?.access_token,'string');
+    assert.equal(reply?.data?.user?.id,USER);
+    assert.match(reply.data.user.id,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+   }
+   return reply;
   },
   readTotp:async()=>{reads++;return '123456';},
   getJwks:async()=>({keys:[key]}),
