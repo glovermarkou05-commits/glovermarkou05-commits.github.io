@@ -26,7 +26,9 @@ function createG08QaAuthTransport({projectRef,publishableKey,fetchImpl}={}){
   // Method + route are paired. In G09 POST /factors was accidentally
   // excluded while unit mocks still accepted it; do not regress.
   const factorFlow=/^\/factors\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(challenge|verify)$/i;
-  const allowed=(method==='POST'&&path==='/token?grant_type=password')||
+  const removeFactor=/^\/factors\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const allowed=(method==='DELETE'&&removeFactor.test(path))||
+   (method==='POST'&&path==='/token?grant_type=password')||
    (method==='GET'&&path==='/user')||
    (method==='POST'&&path==='/factors')||
    (method==='POST'&&factorFlow.test(path))||
@@ -58,7 +60,7 @@ function createG08QaAuthTransport({projectRef,publishableKey,fetchImpl}={}){
 function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
  if(scope!=='G08_LOCAL_QA_ONLY'||projectRef!==QA_PROJECT_REF||typeof request!=='function')
   throw new TypeError('G08_LOCAL_QA_SCOPE_REQUIRED');
- let token=null,subject=null,factor=null,phase='NEW';
+ let token=null,subject=null,factor=null,pendingFactor=null,phase='NEW';
  const call=async args=>{try{return await request(args);}catch{return null;}};
  const signedIn=()=>validJwt(token)&&validId(subject);
 
@@ -99,7 +101,14 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   const rows=r.data.factors==null ? [] : r.data.factors;
   if(!Array.isArray(rows))return outcome('FACTORS_UNAVAILABLE');
   const pending=rows.filter(x=>plain(x)&&x.factor_type==='totp'&&x.status==='unverified');
-  if(pending.length)return outcome('PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW');
+  if(pending.length){
+   // Only a single exclusively pending TOTP factor is removable locally.
+   // Several or any other factor remain fully blocked.
+   if(pending.length===1&&rows.length===1&&validId(pending[0].id)){
+    pendingFactor=pending[0].id;phase='PENDING_FACTOR';
+   } else phase='BLOCKED';
+   return outcome('PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW');
+  }
   const verified=rows.filter(x=>plain(x)&&x.status==='verified'&&
    validId(x.id)&&(x.factor_type==='totp'||x.factor_type===undefined));
   if(verified.length>1)return outcome('MULTIPLE_TOTP_FACTORS_REQUIRE_MANUAL_REVIEW');
@@ -110,22 +119,66 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   phase='NO_VERIFIED_FACTOR';
   return outcome('NO_VERIFIED_TOTP_FACTOR');
  }
+ async function resetPendingTotp(){
+  // Explicit --reset-pending + typed BORRAR in the OWNER'S QA terminal only.
+  // No SQL, no Auth Admin key; DELETE own factor via official Auth API.
+  if(phase!=='PENDING_FACTOR'||!signedIn()||!validId(pendingFactor))
+   return outcome('PENDING_FACTOR_RESET_NOT_ALLOWED');
+  phase='RESET_PENDING';
+  const removed=await call({method:'DELETE',path:'/factors/'+pendingFactor,
+   accessToken:token});
+  if(!removed?.ok){
+   phase='BLOCKED';
+   return outcome('PENDING_TOTP_REMOVE_NOT_CONFIRMED');
+  }
+  const user=await call({method:'GET',path:'/user',accessToken:token});
+  const rows=user?.data?.factors==null?[]:user?.data?.factors;
+  if(!user?.ok||user.data?.id!==subject||!Array.isArray(rows)||
+     rows.some(x=>plain(x)&&x.id===pendingFactor)){
+   phase='BLOCKED';
+   return outcome('PENDING_TOTP_REMOVE_NOT_CONFIRMED');
+  }
+  pendingFactor=null;phase='PENDING_REMOVED';
+  return pass('PENDING_TOTP_FACTOR_REMOVED_QA_ONLY');
+ }
  async function enrollTotp(){
   // Called only after a local user explicitly passed --enroll.
   if(phase!=='NO_VERIFIED_FACTOR'||!signedIn())
    return outcome('ENROLL_NOT_ALLOWED');
   const r=await call({method:'POST',path:'/factors',accessToken:token,
    body:{factor_type:'totp',friendly_name:'MG QA G08 owner-only trial'}});
-  if(!r?.ok||!validId(r.data?.id)||
-   typeof r.data?.totp?.secret!=='string'||
-   r.data.totp.secret.length<16||r.data.totp.secret.length>256){
-   return outcome('ENROLL_UNCONFIRMED');
+  const status=Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:0;
+  if(!r?.ok)
+   return outcome('ENROLL_UNCONFIRMED',{reason:'HTTP_REJECTED_QA_ONLY',
+    httpStatus:status});
+  if(!validId(r.data?.id))
+   return outcome('ENROLL_UNCONFIRMED',{reason:'INVALID_FACTOR_ID_QA_ONLY',
+    httpStatus:status});
+  const totp=plain(r.data?.totp)?r.data.totp:null;
+  const validSecret=s=>typeof s==='string'&&s.length>=8&&s.length<=256&&
+    /^[A-Z2-7]+=*$/i.test(s);
+  let secret=totp?.secret;
+  if(!validSecret(secret)&&typeof totp?.uri==='string'&&totp.uri.length<=4096){
+   try{
+    const u=new URL(totp.uri);
+    if(u.protocol==='otpauth:'&&u.host==='totp')
+     secret=u.searchParams.get('secret');
+   }catch{secret=null;}
+  }
+  if(!validSecret(secret)){
+   phase='ENROLL_RESPONSE_UNUSABLE';
+   // Do not repeat enrollment: HTTP 200 can ALREADY have created factor.
+   return outcome('ENROLL_UNCONFIRMED',{
+    reason:'RESPONSE_SECRET_UNAVAILABLE_QA_ONLY',httpStatus:status,
+    factorIdPresent:true,totpFieldsPresent:!!totp,
+    secretFieldPresent:typeof totp?.secret==='string',
+    uriFieldPresent:typeof totp?.uri==='string'
+   });
   }
   factor=r.data.id;phase='FACTOR_SELECTED';
-  // Secret is intentionally exposed only to the LOCAL caller once, to enter
-  // into the owner's authenticator. Never send it to GitHub/chat/cloud logs.
+  // One-time secret stays in owner's local terminal; never GitHub or chat.
   return pass('LOCAL_TOTP_ENROLLMENT_PENDING_VERIFY',{
-   localEnrollmentSecret:r.data.totp.secret
+   localEnrollmentSecret:secret
   });
  }
  async function verifyTotp(code){
@@ -161,7 +214,7 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   });
  }
  async function signOut(){
-  if(!signedIn()){token=null;subject=null;factor=null;phase='CLOSED';
+  if(!signedIn()){token=null;subject=null;factor=null;pendingFactor=null;phase='CLOSED';
    return outcome('NO_ACTIVE_QA_SESSION');}
   const old=token;
   const r=await call({method:'POST',path:'/logout?scope=local',accessToken:old,body:{}});
@@ -172,7 +225,7 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   }):outcome('LOGOUT_UNCONFIRMED_REVIEW_QA_SESSION');
  }
  return Object.freeze({
-  signIn,readFactors,enrollTotp,verifyTotp,signOut,
+  signIn,readFactors,resetPendingTotp,enrollTotp,verifyTotp,signOut,
   state:()=>phase,
   readiness:Object.freeze({
    scope:'EXPLICIT_LOCAL_RUN_ONLY',ref:QA_PROJECT_REF,
@@ -219,14 +272,16 @@ async function main(){
  const argv=process.argv.slice(2);
  if(argv.length===0||argv.includes('--help')){
   process.stdout.write(
-   'G08 QA: node g08-qa-totp-local-trial.cjs --live [--enroll]\n'+
+   'G11 QA: node g08-qa-totp-local-trial.cjs --live [--enroll | --reset-pending]\n'+
    'Solo en terminal local. Debe existir un usuario Auth QA.\n'+
    'Se requiere MG_QA_PUBLISHABLE_KEY en el entorno local.\n'+
    'No use service_role ni comparta claves, contraseñas o TOTP.\n');
   return;
  }
- if(argv.some(x=>!['--live','--enroll'].includes(x))||
-    !argv.includes('--live')||process.env.GITHUB_ACTIONS==='true')
+ if(argv.some(x=>!['--live','--enroll','--reset-pending'].includes(x))||
+    !argv.includes('--live')||
+    (argv.includes('--enroll')&&argv.includes('--reset-pending'))||
+    process.env.GITHUB_ACTIONS==='true')
   throw new Error('LOCAL_MANUAL_MODE_ONLY');
  if(!process.stdin.isTTY)throw new Error('INTERACTIVE_TTY_REQUIRED');
  const request=createG08QaAuthTransport({
@@ -247,10 +302,29 @@ async function main(){
   if(!login.ok)return;
   const factors=await trial.readFactors();
   process.stdout.write(factors.code+'\n');
+  if(argv.includes('--reset-pending')){
+   if(factors.code!=='PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW')return;
+   const approval=await readTerminal(
+    'Eliminar SOLO el factor TOTP pendiente de esta cuenta QA. Escriba BORRAR: ',
+    {max:6});
+   if(approval!=='BORRAR'){
+    process.stdout.write('PENDING_FACTOR_REMOVE_CANCELLED_QA_ONLY\n');return;
+   }
+   const reset=await trial.resetPendingTotp();
+   process.stdout.write(reset.code+'\n');
+   return;
+  }
   if(factors.code==='NO_VERIFIED_TOTP_FACTOR'&&argv.includes('--enroll')){
    const created=await trial.enrollTotp();
    process.stdout.write(created.code+'\n');
-   if(!created.ok)return;
+   if(!created.ok){
+    // Fixed controlled diagnostics only, NEVER raw HTTP payload or secrets.
+    if(created.reason)process.stdout.write('MOTIVO_QA: '+created.reason+'\n');
+    if(created.httpStatus)process.stdout.write('HTTP_QA: '+created.httpStatus+'\n');
+    if(created.factorIdPresent===true)process.stdout.write('FACTOR_ID_PRESENTE_QA: SI\n');
+    if(created.totpFieldsPresent===true)process.stdout.write('TOTP_FIELDS_PRESENTE_QA: SI\n');
+    return;
+   }
    process.stdout.write(
     'ATENCION: secreto TOTP temporal, solo visible en esta terminal.\n'+
     'Registre el secreto en su app autenticadora; NO comparta pantallazos.\n'+
