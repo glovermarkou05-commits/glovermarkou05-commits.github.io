@@ -1,0 +1,37 @@
+name: MG G12 large QR Auth enroll diagnostics - offline
+on:
+  push:
+    branches:
+      - qa/mg-g12-enroll-response-size-diagnostics-20261207
+    paths:
+      - .github/workflows/mg-g12-auth-enroll-response-diagnostics.yml
+      - apps/mg-web-studio-cloud/qa/g08-qa-totp-local-trial.cjs
+      - apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - apps/mg-web-studio-cloud/docs/G12-ENROLL-TOTP-SAFE-RESPONSE-DIAGNOSTICS-20261207.md
+permissions:
+  contents: read
+jobs:
+  bounded-response-qa-mocks:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g12-enroll-response-size-diagnostics-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout QA only
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax
+        run: |
+          node --check apps/mg-web-studio-cloud/qa/g08-qa-totp-local-trial.cjs
+          node --check apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - name: Simulated oversized MFA enroll JSON and nonleaking error classification
+        run: node --test apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - name: No-release scope statement
+        if: always()
+        run: |
+          echo "No remote Auth calls, no keys, no real MFA enrollment, and no cleanup in CI."
+          echo "Main unchanged; PR-7 remains DRAFT; production NO_GO."
