@@ -398,3 +398,136 @@ test('33 HTTP 4xx on enrollment fails closed, never claims TOTP',async()=>{
  assert.equal(enrolled.code,'ENROLL_UNCONFIRMED');
  assert.equal(enrolled.ownerAuthorized,false);
 });
+
+test('34 DELETE only an exact QA MFA factor ID with the user JWT',async()=>{
+ const requests=[];
+ const req=createG08QaAuthTransport({projectRef:QA,
+  publishableKey:'sb_publishable_mock_only',
+  fetchImpl:async(url,options)=>{requests.push({url,options});return{status:204,text:async()=>''};}
+ });
+ const r=await req({method:'DELETE',path:'/factors/'+FACTOR,accessToken:JWT1});
+ assert.equal(r.ok,true);
+ assert.equal(requests.length,1);
+ assert.equal(requests[0].options.method,'DELETE');
+ assert.equal(requests[0].options.headers.authorization,'Bearer '+JWT1);
+ assert.equal(new URL(requests[0].url).origin,'https://'+QA+'.supabase.co');
+ assert.equal(new URL(requests[0].url).pathname,'/auth/v1/factors/'+FACTOR);
+ for(const bad of ['/factors','/factors/not-a-uuid','/admin/users/'+SUBJECT,
+  '/factors/'+FACTOR+'/verify']){
+  await assert.rejects(()=>req({method:'DELETE',path:bad,accessToken:JWT1}),
+    /INVALID_QA_AUTH_REQUEST/);
+ }
+ assert.equal(requests.length,1);
+});
+test('35 real transport MOCK: one pending factor is removed and rechecked',async()=>{
+ const calls=[];
+ let exists=true;
+ const fetchImpl=async(url,opts)=>{
+  const route=url.replace('https://'+QA+'.supabase.co/auth/v1','');
+  calls.push({route,method:opts.method});
+  let code=200,body={};
+  if(route==='/token?grant_type=password'){
+   body={access_token:JWT1,user:{id:SUBJECT}};
+  }else if(route==='/user'){
+   body={id:SUBJECT,factors:exists?[{id:FACTOR,factor_type:'totp',status:'unverified'}]:[]};
+  }else if(route==='/factors/'+FACTOR&&opts.method==='DELETE'){
+   exists=false;code=204;
+  }else if(route==='/logout?scope=local')code=204;
+  else throw Error('Unexpected mock route');
+  return{status:code,text:async()=>code===204?'':JSON.stringify(body)};
+ };
+ const req=createG08QaAuthTransport({projectRef:QA,
+  publishableKey:'sb_publishable_mock',fetchImpl});
+ const trial=createG08QaLocalTotpTrial({scope:'G08_LOCAL_QA_ONLY',projectRef:QA,request:req});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW');
+ assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
+ const removed=await trial.resetPendingTotp();
+ assert.equal(removed.code,'PENDING_TOTP_FACTOR_REMOVED_QA_ONLY');
+ assert.equal(removed.ownerAuthorized,false);
+ assert.equal(exists,false);
+ assert.equal((await trial.signOut()).ok,true);
+ assert.deepEqual(calls.map(x=>x.route),[
+  '/token?grant_type=password','/user','/user','/factors/'+FACTOR,
+  '/user','/logout?scope=local']);
+ assert.equal(calls.find(x=>x.route==='/factors/'+FACTOR).method,'DELETE');
+});
+test('36 DELETE returning HTTP 403 is not called a success',async()=>{
+ const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT,
+  factors:[{id:FACTOR,factor_type:'totp',status:'unverified'}]}),
+  ['DELETE /factors/'+FACTOR]:()=>response({code:'mfa_unenroll_failed'},false)});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW');
+ assert.equal((await trial.resetPendingTotp()).code,'PENDING_TOTP_REMOVE_NOT_CONFIRMED');
+ assert.equal(calls.filter(x=>x.method==='DELETE').length,1);
+});
+test('37 multiple pending or mixed factor sets cannot be deleted automatically',async()=>{
+ const variants=[
+  [{id:FACTOR,factor_type:'totp',status:'unverified'},
+   {id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',factor_type:'totp',status:'unverified'}],
+  [{id:FACTOR,factor_type:'totp',status:'unverified'},
+   {id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',factor_type:'phone',status:'verified'}],
+  [{id:FACTOR,factor_type:'totp',status:'unverified'},
+   {id:'not-a-uuid',factor_type:'totp',status:'verified'}]
+ ];
+ for(const factors of variants){
+  const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT,factors})});
+  assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+  assert.equal((await trial.readFactors()).code,'PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW');
+  assert.equal((await trial.resetPendingTotp()).code,'PENDING_FACTOR_RESET_NOT_ALLOWED');
+  assert.equal(calls.filter(x=>x.method==='DELETE').length,0);
+ }
+});
+test('38 HTTP 200 with no TOTP secret is reported safely; never auto-enroll twice',async()=>{
+ let count=0;
+ const {trial,calls}=setup({'POST /factors':()=>{count++;return{
+  ok:true,status:200,data:{id:FACTOR,totp:{qr_code:'SENSITIVE_QR_CODE_NOT_TO_LOG'}}};}
+ });
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ await trial.readFactors();
+ const result=await trial.enrollTotp();
+ assert.equal(result.code,'ENROLL_UNCONFIRMED');
+ assert.equal(result.reason,'RESPONSE_SECRET_UNAVAILABLE_QA_ONLY');
+ assert.equal(result.httpStatus,200);
+ assert.equal(result.factorIdPresent,true);
+ assert.equal(result.totpFieldsPresent,true);
+ assert.equal(result.secretFieldPresent,false);
+ assert.doesNotMatch(JSON.stringify(result),/SENSITIVE_QR_CODE/);
+ assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
+ assert.equal(count,1);
+ assert.equal(calls.filter(c=>c.path==='/factors').length,1);
+});
+test('39 response otpauth URI may supply secret when plain field is absent',async()=>{
+ const secret='JBSWY3DPEHPK3PXP';
+ const {trial}=setup({'POST /factors':()=>({ok:true,status:200,
+  data:{id:FACTOR,totp:{uri:'otpauth://totp/QA:trial?secret='+secret+'&issuer=QA'}}})});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ await trial.readFactors();
+ const enrolled=await trial.enrollTotp();
+ assert.equal(enrolled.code,'LOCAL_TOTP_ENROLLMENT_PENDING_VERIFY');
+ assert.equal(enrolled.localEnrollmentSecret,secret);
+ assert.equal(enrolled.productionAuthorized,false);
+});
+test('40 untrusted/malformed otpauth URI must not be interpreted as a secret',async()=>{
+ for(const uri of ['https://evil.example/?secret=TOPSECRET',
+  'otpauth://hotp/test?secret=JBSWY3DPEHPK3PXP',
+  'otpauth://totp/test?secret=invalid%20space',
+  'broken']){
+  const {trial}=setup({'POST /factors':()=>({ok:true,status:200,
+   data:{id:FACTOR,totp:{uri}}})});
+  await trial.signIn({email:EMAIL,password:PASSWORD});
+  await trial.readFactors();
+  const result=await trial.enrollTotp();
+  assert.equal(result.code,'ENROLL_UNCONFIRMED');
+  assert.doesNotMatch(JSON.stringify(result),/TOPSECRET|JBSWY3DPEHPK3PXP|invalid%20space/);
+ }
+});
+test('41 rollback path is opt-in, cannot combine enrollment with reset',()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../qa/g08-qa-totp-local-trial.cjs'),'utf8');
+ assert.match(source,/--reset-pending/);
+ assert.match(source,/approval!=='BORRAR'/);
+ assert.match(source,/argv\.includes\('--enroll'\)&&argv\.includes\('--reset-pending'\)/);
+ assert.match(source,/method:'DELETE'/);
+ assert.match(source,/path:'\/factors\/'\+pendingFactor/);
+ assert.match(source,/NO_GO/);
+});
