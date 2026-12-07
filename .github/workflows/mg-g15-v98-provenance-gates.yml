@@ -1,0 +1,46 @@
+name: MG G15 V98 real QA provenance gap - read-only offline
+on:
+  push:
+    branches:
+      - qa/mg-g15-v98-provenance-readonly-20261207
+    paths:
+      - .github/workflows/mg-g15-v98-provenance-gates.yml
+      - apps/mg-web-studio-cloud/qa/g15-v98-provenance-readonly.sql
+      - apps/mg-web-studio-cloud/server/g15-v98-provenance-gate.cjs
+      - apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs
+      - apps/mg-web-studio-cloud/docs/G15-V98-AUTH-PROVENANCE-QA-20261207.md
+permissions:
+  contents: read
+jobs:
+  v98-readonly-evidence-crosscheck:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g15-v98-provenance-readonly-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout no saved credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax all scoped modules
+        run: |
+          node --check apps/mg-web-studio-cloud/server/g15-v98-provenance-gate.cjs
+          node --check apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs
+      - name: Offline regression V98 G05 G07 G14 G15
+        run: |
+          node --test \
+            apps/mg-web-studio-cloud/tests/v98-trusted-assurance-adapter.test.cjs \
+            apps/mg-web-studio-cloud/tests/g05-owner-identity-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs \
+            apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs \
+            apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs
+      - name: Enforce no production clearance
+        if: always()
+        run: |
+          echo "Offline tests only; no live Supabase changes or credential reads."
+          echo "Historical MFA evidence != active-session MFA proof."
+          echo "V98 live authoritative providers unconnected; formal V67 0/32."
+          echo "PR-7 DRAFT; no merge; main untouched; production NO_GO."
