@@ -43,17 +43,38 @@ function createG08QaAuthTransport({projectRef,publishableKey,fetchImpl}={}){
    'cache-control':'no-store'};
   if(accessToken)headers.authorization='Bearer '+accessToken;
   if(body)headers['content-type']='application/json';
-  const result=await fetchImpl(url.toString(),{
-   method,headers,body:body?JSON.stringify(body):undefined,
-   redirect:'error',cache:'no-store',credentials:'omit',
-   signal:AbortSignal.timeout(12000)
-  });
-  if(!result||typeof result.status!=='number'||typeof result.text!=='function')
-   throw new Error('INVALID_QA_AUTH_RESPONSE');
-  const raw=await result.text();
-  if(typeof raw!=='string'||raw.length>65536)throw new Error('AUTH_RESPONSE_TOO_LARGE');
+  // MFA enrollment may include a large SVG QR code alongside the TOTP secret.
+  // Never log the response or exceptions (which may contain account details).
+  const MAX_JSON_CHARS=2*1024*1024;
+  let result;
+  try{
+   result=await fetchImpl(url.toString(),{
+    method,headers,body:body?JSON.stringify(body):undefined,
+    redirect:'error',cache:'no-store',credentials:'omit',
+    signal:AbortSignal.timeout(12000)
+   });
+  }catch(error){
+   // Classify only trusted exception.name values, never error.message/stack.
+   const label=error?.name==='TimeoutError'?'FETCH_TIMEOUT_QA_ONLY':
+    error?.name==='AbortError'?'FETCH_ABORTED_QA_ONLY':
+    'FETCH_FAILED_QA_ONLY';
+   return {status:0,ok:false,data:null,transportCode:label};
+  }
+  if(!result||!Number.isInteger(result.status)||
+     typeof result.text!=='function')
+   return {status:0,ok:false,data:null,
+    transportCode:'INVALID_AUTH_RESPONSE_QA_ONLY'};
+  let raw;
+  try{raw=await result.text();}
+  catch{return {status:result.status,ok:false,data:null,
+   transportCode:'RESPONSE_READ_FAILED_QA_ONLY'};}
+  if(typeof raw!=='string'||raw.length>MAX_JSON_CHARS)
+   return {status:result.status,ok:false,data:null,
+    transportCode:'AUTH_RESPONSE_TOO_LARGE_QA_ONLY'};
   let data=null;
-  try{if(raw)data=JSON.parse(raw);}catch{throw new Error('INVALID_JSON');}
+  try{if(raw)data=JSON.parse(raw);}
+  catch{return {status:result.status,ok:false,data:null,
+   transportCode:'INVALID_JSON_QA_ONLY'};}
   return {status:result.status,ok:result.status>=200&&result.status<300,data};
  };
 }
@@ -148,12 +169,22 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   const r=await call({method:'POST',path:'/factors',accessToken:token,
    body:{factor_type:'totp',friendly_name:'MG QA G08 owner-only trial'}});
   const status=Number.isInteger(r?.status)&&r.status>=100&&r.status<=599?r.status:0;
-  if(!r?.ok)
-   return outcome('ENROLL_UNCONFIRMED',{reason:'HTTP_REJECTED_QA_ONLY',
-    httpStatus:status});
-  if(!validId(r.data?.id))
+  if(!r?.ok){
+   // A remote HTTP 4xx is different from a local transport/parsing failure.
+   // Either case could leave an MFA factor behind; block repeat in-session.
+   phase='ENROLL_RESPONSE_UNUSABLE';
+   return outcome('ENROLL_UNCONFIRMED',{
+    reason:typeof r?.transportCode==='string'&&
+     /^(FETCH_TIMEOUT_QA_ONLY|FETCH_ABORTED_QA_ONLY|FETCH_FAILED_QA_ONLY|INVALID_AUTH_RESPONSE_QA_ONLY|RESPONSE_READ_FAILED_QA_ONLY|AUTH_RESPONSE_TOO_LARGE_QA_ONLY|INVALID_JSON_QA_ONLY)$/.test(r.transportCode)?
+      r.transportCode:status>0?'HTTP_REJECTED_QA_ONLY':'NO_RESPONSE_QA_ONLY',
+    httpStatus:status
+   });
+  }
+  if(!validId(r.data?.id)){
+   phase='ENROLL_RESPONSE_UNUSABLE';
    return outcome('ENROLL_UNCONFIRMED',{reason:'INVALID_FACTOR_ID_QA_ONLY',
     httpStatus:status});
+  }
   const totp=plain(r.data?.totp)?r.data.totp:null;
   const validSecret=s=>typeof s==='string'&&s.length>=8&&s.length<=256&&
     /^[A-Z2-7]+=*$/i.test(s);
