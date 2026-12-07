@@ -47,7 +47,7 @@ const credentials={email:'qa@example.invalid',password:'local-only-test-password
 test('07 existing TOTP live-style flow gives QA result and closes session',async()=>{
  const {probe,events,requests,otpReads}=setup();
  const out=await probe.run(credentials);
- assert.equal(out.code,'JWT_AAL2_PUBLIC_SIGNATURE_VERIFIED_QA_ONLY');
+ assert.equal(out.code,'JWT_AAL2_PUBLIC_SIGNATURE_VERIFIED_QA_ONLY', 'status='+String(typeof out==='string'?out:out.code)+' routes='+requests.map(r=>r.method+' '+r.path).join(','));
  assert.equal(out.jwtSignatureVerified,true);
  assert.equal(out.productionAuthorized,false);
  assert.equal(out.v98TrustedAssuranceEstablished,false);
@@ -71,7 +71,7 @@ test('08 pending, absent and multiple factors refuse OTP challenge',async()=>{
  for(const factors of rows){
   const x=setup({factors});
   const out=await x.probe.run(credentials);
-  assert.equal(out,'EXACTLY_ONE_VERIFIED_TOTP_REQUIRED_QA_ONLY');
+  assert.equal(out,'EXACTLY_ONE_VERIFIED_TOTP_REQUIRED_QA_ONLY', 'actual='+String(out)+' routes='+x.requests.map(r=>r.method+' '+r.path).join(','));
   assert.equal(x.otpReads,0);
   assert.equal(x.requests.filter(y=>y.path.endsWith('/challenge')).length,0);
   assert.equal(x.requests.filter(y=>y.path==='/logout?scope=local').length,1);
