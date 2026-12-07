@@ -673,3 +673,115 @@ test('49 malformed enrollment IDs fail closed and cannot auto enroll again',asyn
  assert.equal((await trial.enrollTotp()).code,'ENROLL_NOT_ALLOWED');
  assert.equal(n,1);
 });
+
+test('50 Auth transport trial can rotate only VERIFIED TOTP after fresh MFA challenge',async()=>{
+ let present=true, deleteCalls=0;
+ const calls=[];
+ const fetchImpl=async(url,options)=>{
+  const route=url.replace('https://'+QA+'.supabase.co/auth/v1','');
+  calls.push({route,method:options.method,token:options.headers?.authorization});
+  let status=200,body={};
+  if(route==='/token?grant_type=password')
+   body={access_token:JWT1,user:{id:SUBJECT}};
+  else if(route==='/user')
+   body={id:SUBJECT,factors:present?
+    [{id:FACTOR,status:'verified',factor_type:'totp'}]:[]};
+  else if(route==='/factors/'+FACTOR+'/challenge')
+   body={id:CHALLENGE};
+  else if(route==='/factors/'+FACTOR+'/verify')
+   body={access_token:JWT2};
+  else if(route==='/factors/'+FACTOR && options.method==='DELETE'){
+   assert.equal(options.headers.authorization,'Bearer '+JWT2);
+   deleteCalls++;present=false;status=200;
+  }else if(route==='/logout?scope=local')status=204;
+  else throw Error('Unexpected mock route');
+  return {status,text:async()=>status===204?'':JSON.stringify(body)};
+ };
+ const request=createG08QaAuthTransport({
+  projectRef:QA,publishableKey:'sb_publishable_mock',
+  fetchImpl
+ });
+ const trial=createG08QaLocalTotpTrial({scope:'G08_LOCAL_QA_ONLY',
+  projectRef:QA,request});
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ assert.equal((await trial.readFactors()).code,'VERIFIED_TOTP_FACTOR_FOUND');
+ // No accidental removal with only a password token.
+ assert.equal((await trial.removeExposedVerifiedTotp()).code,'VERIFIED_TOTP_ROTATION_NOT_ALLOWED');
+ assert.equal(deleteCalls,0);
+ assert.equal((await trial.verifyTotp('123456')).code,'AUTH_TOTP_CHALLENGE_VERIFIED_QA_ONLY');
+ assert.equal((await trial.removeExposedVerifiedTotp()).code,'EXPOSED_VERIFIED_TOTP_REMOVED_QA_ONLY');
+ assert.equal(deleteCalls,1);
+ assert.equal(present,false);
+ assert.equal((await trial.removeExposedVerifiedTotp()).ok,false);
+ assert.equal((await trial.signOut()).ok,true);
+ assert.equal(calls.filter(x=>x.method==='DELETE').length,1);
+ assert.equal(calls.find(x=>x.method==='DELETE').token,'Bearer '+JWT2);
+});
+test('51 not verified TOTP or multiple mixed factors cannot be rotated',async()=>{
+ const variants=[
+  [{id:FACTOR,status:'unverified',factor_type:'totp'}],
+  [{id:FACTOR,status:'verified',factor_type:'totp'},
+   {id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',status:'verified',factor_type:'phone'}],
+  [{id:FACTOR,status:'verified',factor_type:'totp'},
+   {id:'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',status:'unverified',factor_type:'phone'}],
+  [{id:FACTOR,status:'verified'}]
+ ];
+ for(const factors of variants){
+  const {trial,calls}=setup({'GET /user':()=>response({id:SUBJECT,factors})});
+  assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+  await trial.readFactors();
+  if(trial.state()==='FACTOR_SELECTED')
+   assert.equal((await trial.verifyTotp('123456')).ok,true);
+  assert.equal((await trial.removeExposedVerifiedTotp()).code,'VERIFIED_TOTP_ROTATION_NOT_ALLOWED');
+  assert.equal(calls.filter(c=>c.method==='DELETE').length,0);
+ }
+});
+test('52 stale or mismatched user precheck denies removal without DELETE',async()=>{
+ let getCount=0;
+ const {trial,calls}=setup({
+  'GET /user':()=>response({
+   id:(++getCount===4)?OTHER:SUBJECT,
+   factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]
+  })
+ });
+ assert.equal((await trial.signIn({email:EMAIL,password:PASSWORD})).ok,true);
+ await trial.readFactors();
+ assert.equal((await trial.verifyTotp('123456')).ok,true);
+ assert.equal((await trial.removeExposedVerifiedTotp()).code,'VERIFIED_TOTP_ROTATION_NOT_ALLOWED');
+ assert.equal(calls.filter(x=>x.method==='DELETE').length,0);
+});
+test('53 HTTP delete failure remains unconfirmed, and no retries are performed',async()=>{
+ const {trial,calls}=setup({
+  'GET /user':()=>response({id:SUBJECT,factors:[{
+   id:FACTOR,status:'verified',factor_type:'totp'}]}),
+  ['DELETE /factors/'+FACTOR]:()=>response({status:'not_allowed'},false)
+ });
+ await trial.signIn({email:EMAIL,password:PASSWORD});
+ await trial.readFactors();await trial.verifyTotp('123456');
+ assert.equal((await trial.removeExposedVerifiedTotp()).code,'VERIFIED_TOTP_REMOVE_UNCONFIRMED');
+ assert.equal((await trial.removeExposedVerifiedTotp()).ok,false);
+ assert.equal(calls.filter(x=>x.method==='DELETE').length,1);
+});
+test('54 success DELETE but verification failed is NOT claimed as removed',async()=>{
+ let count=0;
+ const {trial,calls}=setup({
+  'GET /user':()=>response({id:SUBJECT,factors:[{
+   id:FACTOR,status:'verified',factor_type:'totp'}]}),
+  ['DELETE /factors/'+FACTOR]:()=>{count++;return response({},true);}
+ });
+ await trial.signIn({email:EMAIL,password:PASSWORD});
+ await trial.readFactors();await trial.verifyTotp('123456');
+ assert.equal((await trial.removeExposedVerifiedTotp()).code,'VERIFIED_TOTP_REMOVE_UNCONFIRMED');
+ assert.equal(count,1);
+ assert.equal(calls.filter(x=>x.method==='DELETE').length,1);
+});
+test('55 CLI rotation requires local ROTAR and excludes other modes',()=>{
+ const source=fs.readFileSync(path.resolve(__dirname,'../qa/g08-qa-totp-local-trial.cjs'),'utf8');
+ assert.match(source,/--rotate-exposed/);
+ assert.match(source,/approval!=='ROTAR'/);
+ assert.match(source,/result=await trial.removeExposedVerifiedTotp\(\)/);
+ assert.match(source,/filter\(x=>argv\.includes\(x\)\)\.length>1/);
+ assert.match(source,/--live/);
+ assert.match(source,/process\.env\.GITHUB_ACTIONS==='true'/);
+ assert.doesNotMatch(source,/console\.log\(.*(token|secret|password)/i);
+});
