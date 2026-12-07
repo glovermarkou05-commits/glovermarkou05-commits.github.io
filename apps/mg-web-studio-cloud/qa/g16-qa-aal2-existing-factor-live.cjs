@@ -4,7 +4,7 @@
 const {createG08QaAuthTransport}=require('./g08-qa-totp-local-trial.cjs');
 const {inspectG16SignedAal2Jwt,readJwt,QA_REF}=require('../server/g16-qa-aal2-jwt-observation.cjs');
 const ORIGIN='https://'+QA_REF+'.supabase.co';
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const validJwt=x=>typeof x==='string'&&x.length>=50&&x.length<=8192;
 const validId=x=>typeof x==='string'&&UUID.test(x);
 function createG16QaExistingFactorProbe({scope,projectRef,request,readTotp,getJwks,nowSec,onCode}={}){
