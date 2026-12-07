@@ -1,0 +1,37 @@
+name: MG G13 verified QA TOTP rotation - offline
+on:
+  push:
+    branches:
+      - qa/mg-g13-rotate-exposed-totp-20261207
+    paths:
+      - .github/workflows/mg-g13-rotate-verified-totp-qa.yml
+      - apps/mg-web-studio-cloud/qa/g08-qa-totp-local-trial.cjs
+      - apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - apps/mg-web-studio-cloud/docs/G13-ROTATE-EXPOSED-VERIFIED-TOTP-20261207.md
+permissions:
+  contents: read
+jobs:
+  synthetic-totp-rotation:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g13-rotate-exposed-totp-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code without credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax
+        run: |
+          node --check apps/mg-web-studio-cloud/qa/g08-qa-totp-local-trial.cjs
+          node --check apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - name: Test verified factor single DELETE with simulated AAL2 Auth
+        run: node --test apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs
+      - name: Keep QA isolated
+        if: always()
+        run: |
+          echo "Only offline mocks; not a real factor deletion or MFA enrollment."
+          echo "No secrets; no production; main unchanged; PR-7 DRAFT; V67 still zero of 32."
