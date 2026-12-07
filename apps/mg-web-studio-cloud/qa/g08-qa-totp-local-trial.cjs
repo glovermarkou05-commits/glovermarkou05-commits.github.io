@@ -306,6 +306,154 @@ function createG08QaLocalTotpTrial({scope,projectRef,request}={}){
   })
  });
 }
+// G14: show TOTP only in local Windows dialog, NEVER stdout/stderr, process
+// arguments, clipboard, GitHub log or a file. Secret passes via child stdin.
+function showTotpSecretPrivately(secret,{platform=process.platform,spawnImpl}={}){
+ if(platform!=='win32'||typeof secret!=='string'||
+    secret.length<8||secret.length>256||!/^[A-Z2-7]+=*$/i.test(secret))
+  return outcome('PRIVATE_TOTP_DIALOG_UNAVAILABLE_QA_ONLY');
+ const script="Add-Type -AssemblyName System.Windows.Forms\n$secret=[Console]::In.ReadLine()\nif ($null -eq $secret -or $secret -notmatch '^[A-Z2-7]+=*
+ const stdin=process.stdin,stdout=process.stdout;
+ if(!stdin.isTTY||typeof stdin.setRawMode!=='function')
+  throw new Error('INTERACTIVE_TTY_REQUIRED');
+ stdout.write(prompt);
+ return new Promise((resolve,reject)=>{
+  let value='',finished=false;
+  const cleanup=()=>{
+   if(finished)return;finished=true;
+   stdin.removeListener('data',onData);stdin.setRawMode(false);
+   stdout.write('\n');
+  };
+  const onData=chunk=>{
+   for(const c of String(chunk)){
+    if(c==='\r'||c==='\n'){cleanup();resolve(value);return;}
+    if(c==='\u0003'){cleanup();reject(new Error('USER_ABORTED'));return;}
+    if(c==='\u007f'||c==='\b'){
+     if(value.length){value=value.slice(0,-1);
+      if(!hidden)stdout.write('\b \b');}
+     continue;
+    }
+    if(c.charCodeAt(0)<32||c.charCodeAt(0)>126)continue;
+    if(value.length>=max){cleanup();reject(new Error('INPUT_TOO_LONG'));return;}
+    value+=c;if(!hidden)stdout.write(c);
+   }
+  };
+  stdin.setEncoding('utf8');stdin.setRawMode(true);stdin.resume();
+  stdin.on('data',onData);
+ });
+}
+async function main(){
+ const argv=process.argv.slice(2);
+ if(argv.length===0||argv.includes('--help')){
+  process.stdout.write(
+   'G13 QA: node g08-qa-totp-local-trial.cjs --live [--enroll | --reset-pending | --rotate-exposed]\n'+
+   'Solo en terminal local. Debe existir un usuario Auth QA.\n'+
+   'Se requiere MG_QA_PUBLISHABLE_KEY en el entorno local.\n'+
+   'No use service_role ni comparta claves, contraseñas o TOTP.\n');
+  return;
+ }
+ if(argv.some(x=>!['--live','--enroll','--reset-pending','--rotate-exposed'].includes(x))||
+    !argv.includes('--live')||
+    ['--enroll','--reset-pending','--rotate-exposed'].filter(x=>argv.includes(x)).length>1||
+    process.env.GITHUB_ACTIONS==='true')
+  throw new Error('LOCAL_MANUAL_MODE_ONLY');
+ if(!process.stdin.isTTY)throw new Error('INTERACTIVE_TTY_REQUIRED');
+ const request=createG08QaAuthTransport({
+  projectRef:QA_PROJECT_REF,
+  publishableKey:process.env.MG_QA_PUBLISHABLE_KEY,
+  fetchImpl:globalThis.fetch
+ });
+ const trial=createG08QaLocalTotpTrial({
+  scope:'G08_LOCAL_QA_ONLY',projectRef:QA_PROJECT_REF,request
+ });
+ let password;
+ try{
+  const email=await readTerminal('Correo de cuenta temporal QA (oculto): ',{hidden:true});
+  password=await readTerminal('Contraseña QA (oculta): ',{hidden:true});
+  const login=await trial.signIn({email,password});
+  password=undefined;
+  process.stdout.write(login.code+'\n');
+  if(!login.ok)return;
+  const factors=await trial.readFactors();
+  process.stdout.write(factors.code+'\n');
+  if(argv.includes('--rotate-exposed')){
+   if(factors.code!=='VERIFIED_TOTP_FACTOR_FOUND')return;
+   const code=await readTerminal('Código actual TOTP QA (oculto): ',
+    {hidden:true,max:6});
+   const verified=await trial.verifyTotp(code);
+   process.stdout.write(verified.code+'\n');
+   if(!verified.ok)return;
+   const approval=await readTerminal(
+    'RETIRAR solo el TOTP verificado expuesto en AUTH QA; escribir ROTAR: ',
+    {max:5});
+   if(approval!=='ROTAR'){
+    process.stdout.write('VERIFIED_TOTP_ROTATION_CANCELLED_QA_ONLY\n');return;
+   }
+   const result=await trial.removeExposedVerifiedTotp();
+   process.stdout.write(result.code+'\n');
+   return;
+  }
+  if(argv.includes('--reset-pending')){
+   if(factors.code!=='PENDING_TOTP_FACTOR_REQUIRES_MANUAL_REVIEW')return;
+   const approval=await readTerminal(
+    'Eliminar SOLO el factor TOTP pendiente de esta cuenta QA. Escriba BORRAR: ',
+    {max:6});
+   if(approval!=='BORRAR'){
+    process.stdout.write('PENDING_FACTOR_REMOVE_CANCELLED_QA_ONLY\n');return;
+   }
+   const reset=await trial.resetPendingTotp();
+   process.stdout.write(reset.code+'\n');
+   return;
+  }
+  if(factors.code==='NO_VERIFIED_TOTP_FACTOR'&&argv.includes('--enroll')){
+   const created=await trial.enrollTotp();
+   process.stdout.write(created.code+'\n');
+   if(!created.ok){
+    // Fixed controlled diagnostics only, NEVER raw HTTP payload or secrets.
+    if(created.reason)process.stdout.write('MOTIVO_QA: '+created.reason+'\n');
+    if(created.httpStatus)process.stdout.write('HTTP_QA: '+created.httpStatus+'\n');
+    if(created.factorIdPresent===true)process.stdout.write('FACTOR_ID_PRESENTE_QA: SI\n');
+    if(created.totpFieldsPresent===true)process.stdout.write('TOTP_FIELDS_PRESENTE_QA: SI\n');
+    return;
+   }
+   process.stdout.write(
+    'MFA_QA: se abrira una ventana privada de Windows con la clave.\n'+
+    'Introduzca la clave alli en su autenticador. NO envie capturas.\n');
+   const shown=showTotpSecretPrivately(created.localEnrollmentSecret);
+   process.stdout.write(shown.code+'\n');
+   if(!shown.ok)return;
+  }else if(!factors.ok)return;
+  const code=await readTerminal('Código de 6 dígitos TOTP (oculto): ',
+    {hidden:true,max:6});
+  const verified=await trial.verifyTotp(code);
+  process.stdout.write(verified.code+'\n');
+  if(verified.ok)process.stdout.write(
+   'Prueba Auth + TOTP observada solo en QA; NO acredita V98, V67, ni producción.\n');
+ }finally{
+  password=undefined;
+  const status=await trial.signOut();
+  process.stdout.write(status.code+'\n');
+ }
+}
+if(require.main===module){
+ main().catch(()=>{process.stderr.write('G08_FAILED_CLOSED_NO_SECRETS_PRINTED\n');
+  process.exitCode=2;});
+}
+module.exports={createG08QaAuthTransport,createG08QaLocalTotpTrial,
+ showTotpSecretPrivately,QA_PROJECT_REF};
+) { exit 7 }\n$message=\"Ingrese manualmente esta clave en su autenticador para MG AUTH QA:`n`n\"+$secret+\"`n`nNO comparta la clave, codigos ni capturas de esta ventana.\"\n[void][System.Windows.Forms.MessageBox]::Show($message,\"MG AUTH QA - Clave privada\",[System.Windows.Forms.MessageBoxButtons]::OK,[System.Windows.Forms.MessageBoxIcon]::Information)\n$secret=$null\nexit 0";
+ const invoke=spawnImpl||require('node:child_process').spawnSync;
+ let result;
+ try{
+  result=invoke('powershell.exe',
+   ['-NoProfile','-NonInteractive','-STA','-Command',script],
+   {input:secret+'\n',encoding:'utf8',stdio:['pipe','ignore','ignore'],
+    timeout:300000,windowsHide:false});
+ }catch{return outcome('PRIVATE_TOTP_DIALOG_UNAVAILABLE_QA_ONLY');}
+ if(!result||result.error||result.status!==0)
+  return outcome('PRIVATE_TOTP_DIALOG_UNAVAILABLE_QA_ONLY');
+ return pass('PRIVATE_TOTP_DIALOG_SHOWN_QA_ONLY');
+}
 async function readTerminal(prompt,{hidden=false,max=2048}={}){
  const stdin=process.stdin,stdout=process.stdout;
  if(!stdin.isTTY||typeof stdin.setRawMode!=='function')
