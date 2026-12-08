@@ -1,0 +1,47 @@
+name: MG G18 privileged precommit review QA - offline
+on:
+  push:
+    branches:
+      - qa/mg-g18-privileged-precommit-review-20261207
+    paths:
+      - .github/workflows/mg-g18-privileged-precommit-qa.yml
+      - apps/mg-web-studio-cloud/server/g18-privileged-precommit-qa-contract.cjs
+      - apps/mg-web-studio-cloud/tests/g18-privileged-precommit-qa-contract.test.cjs
+      - apps/mg-web-studio-cloud/docs/G18-OWNER-REVOCATION-PRECOMMIT-QA-20261207.md
+permissions:
+  contents: read
+jobs:
+  qa-only-negative-security-tests:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g18-privileged-precommit-review-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax check
+        run: |
+          node --check apps/mg-web-studio-cloud/server/g18-privileged-precommit-qa-contract.cjs
+          node --check apps/mg-web-studio-cloud/tests/g18-privileged-precommit-qa-contract.test.cjs
+      - name: Verify V98 G05 G07 G14 G15 G16 G17 G18 offline only
+        run: |
+          node --test \
+            apps/mg-web-studio-cloud/tests/v98-trusted-assurance-adapter.test.cjs \
+            apps/mg-web-studio-cloud/tests/g05-owner-identity-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs \
+            apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs \
+            apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g18-privileged-precommit-qa-contract.test.cjs
+      - name: No production or business access
+        if: always()
+        run: |
+          echo "Offline injected fixtures only; no production, MFA login, SQL writes or external calls."
+          echo "No Auth-to-PG atomic revocation is claimed."
+          echo "V67 formal 0/32, PR #7 DRAFT, main unchanged, production NO_GO."
