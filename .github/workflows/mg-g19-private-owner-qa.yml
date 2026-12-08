@@ -1,0 +1,48 @@
+name: MG G19 private OWNER reader contract - offline only
+on:
+  push:
+    branches:
+      - qa/mg-g19-private-owner-reader-contract-20261207
+    paths:
+      - .github/workflows/mg-g19-private-owner-qa.yml
+      - apps/mg-web-studio-cloud/server/g19-private-owner-qa-reader.cjs
+      - apps/mg-web-studio-cloud/tests/g19-private-owner-qa-reader.test.cjs
+      - apps/mg-web-studio-cloud/docs/G19-OWNER-PRIVATE-READONLY-ARCHITECTURE-QA-20261207.md
+permissions:
+  contents: read
+jobs:
+  security-qa-offline:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g19-private-owner-reader-contract-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax check G19
+        run: |
+          node --check apps/mg-web-studio-cloud/server/g19-private-owner-qa-reader.cjs
+          node --check apps/mg-web-studio-cloud/tests/g19-private-owner-qa-reader.test.cjs
+      - name: Offline security regressions V98 G05 G07 G14 G15 G16 G17 G18 G19
+        run: |
+          node --test \
+            apps/mg-web-studio-cloud/tests/v98-trusted-assurance-adapter.test.cjs \
+            apps/mg-web-studio-cloud/tests/g05-owner-identity-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs \
+            apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs \
+            apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g18-privileged-precommit-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g19-private-owner-qa-reader.test.cjs
+      - name: Preserve QA and production hold
+        if: always()
+        run: |
+          echo "This run is synthetic; it cannot connect to a real owner store."
+          echo "No DDL, permissions, production, Supabase Auth login or databases in CI."
+          echo "PR-7 DRAFT, V67 formal 0/32, V98 real pending, NO_GO."
