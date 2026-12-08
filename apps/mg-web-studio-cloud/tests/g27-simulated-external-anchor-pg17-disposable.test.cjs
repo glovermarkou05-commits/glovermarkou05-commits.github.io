@@ -71,6 +71,11 @@ async function initialize(i){
  const s=g26(i),old=await s.load();
  const meta=witness(i,'latest');
  assert.equal(meta.ok,true);
+ assert.equal(typeof meta.publicKeyPem,'string','G27_META_PUBLIC_KEY_NOT_STRING');
+ assert.ok(meta.publicKeyPem.length<4097,'G27_META_PUBLIC_KEY_OVERSIZE');
+ assert.match(meta.publicKeyFingerprint,/^[0-9a-f]{64}$/,'G27_META_FINGERPRINT_INVALID');
+ assert.equal(meta.receipt.anchor.projectRef,QA,'G27_META_QA_MISMATCH');
+ assert.equal(meta.receipt.anchor.streamId,STREAM,'G27_META_STREAM_MISMATCH');
  return{s,old,meta,v:verifier(i,meta)};
 }
 async function commit(i){
