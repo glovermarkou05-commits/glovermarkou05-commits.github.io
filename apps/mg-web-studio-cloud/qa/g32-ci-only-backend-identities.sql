@@ -7,6 +7,6 @@ CREATE ROLE mg_g32_backend_ci LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
 CREATE ROLE mg_g32_untrusted_ci LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
   NOINHERIT NOBYPASSRLS NOREPLICATION PASSWORD 'g32-ci-untrusted-only';
 GRANT CONNECT ON DATABASE postgres TO mg_g32_backend_ci, mg_g32_untrusted_ci;
-GRANT mg_qa_owner_maintainer TO mg_g32_backend_ci;
+GRANT mg_qa_owner_maintainer TO mg_g32_backend_ci WITH INHERIT FALSE, SET TRUE;
 -- Intentionally do NOT GRANT audit-writer, owner-reader or maintainer to untrusted CI role.
 COMMIT;
