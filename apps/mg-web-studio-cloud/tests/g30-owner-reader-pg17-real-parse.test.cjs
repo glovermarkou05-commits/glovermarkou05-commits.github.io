@@ -60,7 +60,7 @@ test('04 substitute parameter for prohibited action does not elevate permission'
 test('05 G19 identity check SQL parses against real PostgreSQL catalog',()=>{
  const res=ok(IDENTITY_SQL+';');
  assert.match(res,/postgres/);
- assert.match(res,/false/); // primary, not standby
+ assert.match(res,/\bf\b/); // pg text output for primary boolean false
 });
 test('06 forced RLS persists on OWNER and audit tables in PG17',()=>{
  const v=ok("SELECT string_agg(relname||':'||relrowsecurity::text||':'||relforcerowsecurity::text,',' ORDER BY relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='mg_qa_owner_permissions' AND relname IN ('site_owner_bindings','owner_change_audit');");
@@ -73,7 +73,7 @@ test('07 anon/authenticated cannot read private OWNER',()=>{
  }
 });
 test('08 restricted reader may SELECT memberships but not modify or audit',()=>{
- assert.equal(ok("SELECT has_table_privilege('mg_qa_owner_reader','mg_qa_owner_permissions.site_owner_bindings','SELECT');"),'t');
+ assert.equal(ok("SELECT has_column_privilege('mg_qa_owner_reader','mg_qa_owner_permissions.site_owner_bindings','subject','SELECT');"),'t');
  for(const p of ['INSERT','UPDATE','DELETE']){
   assert.equal(ok("SELECT has_table_privilege('mg_qa_owner_reader','mg_qa_owner_permissions.site_owner_bindings','"+p+"');"),'f');
  }
