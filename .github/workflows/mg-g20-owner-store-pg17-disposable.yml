@@ -1,0 +1,97 @@
+name: MG G20 OWNER private store - disposable PostgreSQL17 only
+on:
+  push:
+    branches:
+      - qa/mg-g20-owner-store-pg17-disposable-20261207
+    paths:
+      - .github/workflows/mg-g20-owner-store-pg17-disposable.yml
+      - apps/mg-web-studio-cloud/qa/g20-owner-store-pg17-disposable-proposal.sql
+      - apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-bootstrap.sql
+      - apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-fixtures.sql
+      - apps/mg-web-studio-cloud/tests/g20-owner-store-pg17-disposable.test.cjs
+      - apps/mg-web-studio-cloud/docs/G20-OWNER-STORE-PG17-REVIEW-20261207.md
+permissions:
+  contents: read
+jobs:
+  disposable-pg17-owner-validation:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g20-owner-store-pg17-disposable-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: g20-ci-synthetic-admin-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      CI: 'true'
+      G20_DISPOSABLE_ONLY: '1'
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: g20-ci-synthetic-admin-only
+      PGSSLMODE: disable
+    steps:
+      - name: Checkout branch with no stored credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Get PostgreSQL psql client
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql --version
+          pg_isready -h 127.0.0.1 -p 5432 -U postgres -d postgres
+      - name: Reject any hosted or real database connection configuration
+        run: |
+          test "$G20_DISPOSABLE_ONLY" = "1"
+          test "$PGHOST" = "127.0.0.1"
+          test "$PGPORT" = "5432"
+          test "$PGDATABASE" = "postgres"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_DB_URL:-}"
+          test -z "${DATABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_ACCESS_TOKEN:-}"
+      - name: Bootstrap, apply non-deployable proposal, seed disposable data
+        run: |
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-bootstrap.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-owner-store-pg17-disposable-proposal.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-fixtures.sql
+      - name: Syntax tests
+        run: node --check apps/mg-web-studio-cloud/tests/g20-owner-store-pg17-disposable.test.cjs
+      - name: Real disposable PG17 security checks and offline auth regression
+        run: |
+          node --test \
+            apps/mg-web-studio-cloud/tests/v98-trusted-assurance-adapter.test.cjs \
+            apps/mg-web-studio-cloud/tests/g05-owner-identity-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs \
+            apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs \
+            apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g18-privileged-precommit-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g19-private-owner-qa-reader.test.cjs \
+            apps/mg-web-studio-cloud/tests/g20-owner-store-pg17-disposable.test.cjs
+      - name: Keep release explicitly blocked
+        if: always()
+        run: |
+          echo "G20 tests run only against temporary GitHub CI PostgreSQL service."
+          echo "No hosted Supabase DDL, roles, users, passwords or ACL have been changed."
+          echo "G19 real TLS reader not integrated; V98 real & OWNER real pending."
+          echo "PR-7 DRAFT, formal V67 0/32, OBS-04 pending, production NO_GO."
