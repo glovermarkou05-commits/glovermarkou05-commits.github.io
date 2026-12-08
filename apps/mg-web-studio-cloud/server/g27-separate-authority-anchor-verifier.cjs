@@ -4,7 +4,7 @@
 // An old signed receipt can be replayed when the provider is not independent.
 const {createHash,createPublicKey,verify}=require('node:crypto');
 const {QA,validState,ZERO}=require('./g25-synthetic-external-custody.cjs');
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HEX=/^[0-9a-f]{64}$/;
 const SIGNATURE=/^[A-Za-z0-9_-]{86}$/;
 const KEYS=['version','projectRef','streamId','authorityId','revision',
@@ -38,6 +38,7 @@ const matched=()=>Object.freeze({
  ok:true,code:'G27_SIMULATED_ANCHOR_MATCH_NO_GO',
  simulatedOnly:true,cryptographicAnchorValid:true,
  genuineIndependentAuthority:false,realExternalKms:false,
+ externalAntiRollbackAnchorVerified:false,
  offsiteImmutableWORM:false,sourceTransactionCompleteness:false,
  crossSystemAtomicityVerified:false,externallyGuaranteedHighestRevision:false,
  productionAuthorized:false,formalV67Pass:0,realV98Pass:false,
