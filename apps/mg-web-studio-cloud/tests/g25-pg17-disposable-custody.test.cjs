@@ -94,6 +94,8 @@ test('02 exact redelivery of PG17 owner audit batch is idempotent',async()=>{
 });
 test('03 modified actual PG17 previousActions loses signed chain integrity',async()=>{
  const x=lab(),d=envelope(retrieve('77777777-7777-4777-8777-777777777777'));
+ // The G24 mapper deliberately freezes source records; mutate a hostile copy.
+ d.receipt.events=structuredClone(d.receipt.events);
  d.receipt.events[1].previousActions=['billing'];
  assert.equal((await x.api.ingest(d)).code,
   'G25_V2_SIGNATURE_OR_ANCHOR_INVALID');
