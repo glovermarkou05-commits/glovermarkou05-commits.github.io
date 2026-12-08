@@ -5,6 +5,16 @@
 **Rama aislada:** `qa/mg-g20-owner-store-pg17-disposable-20261207`.
 **Aprobación de producción:** `NO_GO`.
 
+## Resultado ejecutado en GitHub Actions (evidencia verificada)
+
+**Ejecución:** [GitHub Actions G20 #47965774034](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47965774034), workflow `MG G20 OWNER private store - disposable PostgreSQL17 only`. **Resultado: completed / success, 190/190 PASS, 0 FAIL, 0 skipped.**
+
+Las cuatro etapas de CI relativas a PostgreSQL fueron exitosas: cliente `psql`, inicialización de roles ficticios, aplicación de la propuesta DDL, inserción de datos sintéticos, comprobación de sintaxis y pruebas SQL / regresión con Node. Se añadieron **14 grupos de pruebas G20** y se conservaron las **176 de las etapas previas**. Se verificó efectivamente RLS, ACL, lista permitida de acciones, coincidencia exacta de usuario/organización/sitio y rechazo de intentos de escritura, cambios de rol, duplicados y vigencias inválidas.
+
+**Importante:** los mensajes `ERROR: permission denied`, `duplicate key` y violaciones de restricciones visibles en los logs del contenedor son **errores intencionales de las pruebas negativas**, que el test comprobó que fueran rechazados. No son fallos de la instalación del esquema ni habilitan su uso en Supabase real.
+
+Esta ejecución usa solo un servicio de base de datos temporal en GitHub Actions. No certifica TLS real `verify-full` ni la integración de `readOwnerBinding` con un lector instalado en QA, ni que exista coordinación transaccional auténtica entre revocación de Supabase Auth y operaciones comerciales. La fuente real OWNER continúa sin instalarse.
+
 ## Alcance permitido
 Se revisó directamente el proyecto Supabase QA con `get_project` y consultas SQL estrictamente de lectura: `ACTIVE_HEALTHY`, usuario QA existente, TOTP verificado y sin sesiones activas. No se encontró esquema `mg_qa_owner_permissions` ni rol `mg_qa_owner_reader`. El inventario G19 confirmó que no había almacén privado OWNER en las tablas del proyecto.
 
