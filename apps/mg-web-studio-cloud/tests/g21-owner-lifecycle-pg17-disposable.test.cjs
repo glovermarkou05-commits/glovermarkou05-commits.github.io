@@ -127,7 +127,7 @@ test('12 trigger and audit are not a tamper-proof independent source of truth',(
   '../qa/g21-owner-lifecycle-disposable-proposal.sql'),'utf8');
  assert.match(text,/DISPOSABLE-ONLY REVIEW PROPOSAL/);
  assert.match(text,/SECURITY INVOKER/);
- assert.doesNotMatch(text,/SECURITY DEFINER/);
+ assert.doesNotMatch(text.replace(/--[^\n]*/g,''),/SECURITY DEFINER/);
  assert.match(text,/NOT tamper-proof/);
  assert.doesNotMatch(text,/GRANT DELETE/);
  assert.doesNotMatch(text,/ALTER TABLE auth\./);
