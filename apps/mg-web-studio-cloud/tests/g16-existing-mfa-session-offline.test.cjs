@@ -118,3 +118,69 @@ test('11 malformed or unavailable JWKS never grants signature verified',async()=
   assert.equal(await getPinnedJwks(fetchFn),null);
  }
 });
+
+test('12 G17 opt-in read only replay observation can find an accepted JWT after logout',async()=>{
+ const x=setup();
+ const result=await x.probe.run({...credentials,probeAfterLogout:true});
+ assert.equal(result.code,'JWT_AAL2_PUBLIC_SIGNATURE_VERIFIED_QA_ONLY');
+ assert.equal(result.productionAuthorized,false);
+ assert.ok(x.events.includes('LOGOUT_ACCEPTED_REFRESH_TOKENS_REVOKED_ONLY'));
+ assert.ok(x.events.includes('POST_LOGOUT_JWT_STILL_ACCEPTED_BY_AUTH_QA_ONLY'));
+ const logoutIndex=x.requests.findIndex(r=>r.path==='/logout?scope=local');
+ assert.ok(logoutIndex>=0);
+ const tail=x.requests.slice(logoutIndex+1);
+ assert.equal(tail.length,1);
+ assert.equal(tail[0].path,'/user');
+ assert.equal(tail[0].method,'GET');
+ assert.equal(tail[0].accessToken,JWT);
+ assert.doesNotMatch(JSON.stringify(x.events),/eyJ|qa@example\.invalid|local-only-test-password/);
+});
+test('13 G17 reports Auth rejection only on explicit HTTP 401 or 403',async()=>{
+ for(const status of [401,403]){
+  let signedOut=false;
+  const x=setup({routes:{
+   'POST /logout?scope=local':()=>{signedOut=true;return{ok:true,status:204};},
+   'GET /user':()=>signedOut?{ok:false,status,data:{message:'PRIVATE_BACKEND_INFO'}}:
+    {ok:true,status:200,data:{id:USER,factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]}}
+  }});
+  await x.probe.run({...credentials,probeAfterLogout:true});
+  assert.ok(x.events.includes('POST_LOGOUT_JWT_REJECTED_BY_AUTH_QA_ONLY'));
+  assert.ok(!x.events.includes('POST_LOGOUT_JWT_STILL_ACCEPTED_BY_AUTH_QA_ONLY'));
+  assert.doesNotMatch(JSON.stringify(x.events),/PRIVATE_BACKEND_INFO/);
+ }
+});
+test('14 G17 does not probe residual JWT when logout or MFA is not confirmed',async()=>{
+ const badLogout=setup({routes:{
+  'POST /logout?scope=local':()=>({ok:false,status:503})
+ }});
+ await badLogout.probe.run({...credentials,probeAfterLogout:true});
+ assert.ok(badLogout.events.includes('POST_LOGOUT_JWT_NOT_TESTED_QA_ONLY'));
+ assert.equal(badLogout.requests.filter(r=>r.path==='/user').length,3);
+ const badMfa=setup({routes:{
+  ['POST /factors/'+FACTOR+'/verify']:()=>({ok:false,status:422})
+ }});
+ await badMfa.probe.run({...credentials,probeAfterLogout:true});
+ assert.ok(badMfa.events.includes('POST_LOGOUT_JWT_NOT_TESTED_QA_ONLY'));
+ assert.equal(badMfa.requests.filter(r=>r.path==='/user').length,2);
+});
+test('15 G17 rejects ambiguous Auth response after sign-out as inconclusive',async()=>{
+ let signedOut=false;
+ const x=setup({routes:{
+  'POST /logout?scope=local':()=>{signedOut=true;return{ok:true,status:204};},
+  'GET /user':()=>signedOut?{ok:true,status:200,data:{id:FACTOR}}:
+   {ok:true,status:200,data:{id:USER,factors:[{id:FACTOR,status:'verified',factor_type:'totp'}]}}
+ }});
+ await x.probe.run({...credentials,probeAfterLogout:true});
+ assert.ok(x.events.includes('POST_LOGOUT_JWT_INCONCLUSIVE_QA_ONLY'));
+});
+test('16 G17 optional read-only mode is CLI-only; default G16 is unchanged',async()=>{
+ const x=setup();
+ await x.probe.run(credentials);
+ assert.equal(x.events.filter(y=>y.startsWith('POST_LOGOUT_JWT_')).length,0);
+ const fs=require('node:fs'),path=require('node:path');
+ const src=fs.readFileSync(path.resolve(__dirname,'../qa/g16-qa-aal2-existing-factor-live.cjs'),'utf8');
+ assert.match(src,/--observe-logout/);
+ assert.match(src,/probeAfterLogout:args\[1\]==='--observe-logout'/);
+ assert.match(src,/path:'\/user',accessToken:token/);
+ assert.doesNotMatch(src,/\b(insert|update|delete|publish)\s*\(/i);
+});
