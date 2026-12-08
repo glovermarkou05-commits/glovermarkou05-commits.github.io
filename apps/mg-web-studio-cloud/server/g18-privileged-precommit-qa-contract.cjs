@@ -3,7 +3,7 @@
 // All providers are injected synthetic stubs; no real DB, Auth, HTTP or writes.
 // Passing this contract does NOT mean Supabase revocation is atomic with COMMIT.
 const QA_REF='tbfhiqkivsoeuudlpkgi';
-const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ACTIONS=new Set(['publish','members','billing']);
 const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x)&&
  [Object.prototype,null].includes(Object.getPrototypeOf(x));
