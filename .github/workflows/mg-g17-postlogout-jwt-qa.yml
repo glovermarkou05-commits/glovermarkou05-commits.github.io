@@ -1,0 +1,46 @@
+name: MG G17 postlogout JWT Auth QA observation - offline
+on:
+  push:
+    branches:
+      - qa/mg-g17-postlogout-jwt-observation-20261207
+    paths:
+      - .github/workflows/mg-g17-postlogout-jwt-qa.yml
+      - apps/mg-web-studio-cloud/qa/g16-qa-aal2-existing-factor-live.cjs
+      - apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs
+      - apps/mg-web-studio-cloud/docs/G17-AUTH-JWT-POSTLOGOUT-QA-20261207.md
+permissions:
+  contents: read
+jobs:
+  synthetic-jwt-after-logout:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g17-postlogout-jwt-observation-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout QA with no saved tokens
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Syntax
+        run: |
+          node --check apps/mg-web-studio-cloud/qa/g16-qa-aal2-existing-factor-live.cjs
+          node --check apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs
+      - name: Offline regression V98 G05 G07 G14 G15 G16 G17
+        run: |
+          node --test \
+            apps/mg-web-studio-cloud/tests/v98-trusted-assurance-adapter.test.cjs \
+            apps/mg-web-studio-cloud/tests/g05-owner-identity-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs \
+            apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs \
+            apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs
+      - name: QA only, no V98 or production release
+        if: always()
+        run: |
+          echo "Offline synthetic tests. No network, credentials, Auth writes or business operations in CI."
+          echo "POST-logout getUser observation is not atomic revocation proof."
+          echo "V67 formal 0/32, PR-7 DRAFT, production NO_GO."
