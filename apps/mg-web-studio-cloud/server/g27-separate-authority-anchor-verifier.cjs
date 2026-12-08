@@ -28,6 +28,7 @@ function receiptDigest(receipt){
 const hold=code=>Object.freeze({
  ok:false,code,simulatedOnly:true,cryptographicAnchorValid:false,
  genuineIndependentAuthority:false,realExternalKms:false,
+ externalAntiRollbackAnchorVerified:false,
  offsiteImmutableWORM:false,sourceTransactionCompleteness:false,
  crossSystemAtomicityVerified:false,externallyGuaranteedHighestRevision:false,
  productionAuthorized:false,formalV67Pass:0,realV98Pass:false,
