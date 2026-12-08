@@ -12,8 +12,8 @@ for(const e of ['DATABASE_URL','SUPABASE_URL','SUPABASE_DB_URL',
  'SUPABASE_ACCESS_TOKEN','SUPABASE_SERVICE_ROLE_KEY','MG_AUTH_QA_URL'])
  if(process.env[e])throw Error('G31_HOSTED_CONNECTION_NOT_ALLOWED');
 const schema='mg_qa_owner_permissions';
-const A='77777777-7777-4777-8777-777777777777';
-const A2='88888888-8888-4888-8888-888888888888';
+const A='abababab-abab-4aba-8aba-abababababab';
+const A2='cdcdcdcd-cdcd-4cdc-8cdc-cdcdcdcdcdcd';
 const O='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const S='cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 function psql(sql){
@@ -49,9 +49,10 @@ test('05 private audit trigger is the only narrowly scoped SECURITY DEFINER',()=
  assert.equal(ok("SELECT COUNT(*) FROM pg_proc p JOIN pg_namespace n ON p.pronamespace=n.oid WHERE n.nspname='"+schema+"' AND p.prosecdef;"),'1');
 });
 test('06 execute on trigger function is not publicly granted to maintainer or clients',()=>{
- for(const r of ['PUBLIC','anon','authenticated','service_role','mg_qa_owner_maintainer','mg_qa_owner_reader']){
+ for(const r of ['anon','authenticated','service_role','mg_qa_owner_maintainer','mg_qa_owner_reader']){
   assert.equal(ok("SELECT has_function_privilege('"+r+"','"+schema+".record_owner_change()','EXECUTE');"),'f');
  }
+ assert.equal(ok("SELECT count(*) FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a WHERE p.oid='"+schema+".record_owner_change()'::regprocedure AND a.grantee=0 AND a.privilege_type='EXECUTE';"),'0');
 });
 test('07 direct forged audit INSERT under restricted maintainer fails permission check',()=>{
  const err=deny("BEGIN; SET LOCAL ROLE mg_qa_owner_maintainer; "+
