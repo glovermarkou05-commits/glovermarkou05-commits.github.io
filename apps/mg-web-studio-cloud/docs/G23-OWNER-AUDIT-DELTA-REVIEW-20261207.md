@@ -5,6 +5,14 @@
 **Rama:** `qa/mg-g23-owner-audit-complete-deltas-20261207`.
 **Clasificación:** `DISPOSABLE-ONLY`, `NO_GO`, `NO_DEPLOY`.
 
+## Resultado de ejecución confirmado
+
+**GitHub Actions:** [G23 #47980588385](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47980588385) finalizó `completed/success` con **234/234 pruebas aprobadas y cero fallidas**: 190 de G20/regresiones, 12 de G21, 16 del verificador G22 y 16 nuevas de G23 sobre PostgreSQL 17 real **desechable**. Se aplicó G23 en el contenedor únicamente **después de superar** las pruebas de G20, G21 y G22.
+
+Se comprobaron cambios de `allowed_actions`, fechas de vigencia y sus valores previos; restricción de identidad (usuario/organización/sitio), creación inmutable, revocación definitiva, rollback y ausencia de nuevos privilegios SQL. El esquema sigue usando `SECURITY INVOKER`. **G22 no certifica todavía el contenido ampliado de G23**; se requiere un contrato firmado v2 antes de una auditoría externa real.
+
+**Estado independiente de Supabase QA comprobado solo con `SELECT`:** `MG WEB STUDIO AUTH QA` está `ACTIVE_HEALTHY`, con 1 usuario QA, 1 TOTP verificado, 0 sesiones activas; roles/esquema `mg_qa_owner_permissions` no instalados. La PR #7 sigue DRAFT, sin fusión.
+
 ## A. Hallazgos previos y correcciones de alcance
 
 G22 detectó que G21 no conservaba acciones ni fechas de autorización antes/después de un cambio; además permitía actualizar claves `subject`, `organization_id` o `site_id` mediante el rol `mg_qa_owner_maintainer`. Esto permitía que el registro no identificara fielmente qué permiso se cambió y a quién pertenecía antes.
