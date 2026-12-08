@@ -1,0 +1,157 @@
+{
+  "schema": "MG_G32_QA_APPROVAL_HOLD_V1",
+  "asOf": "2026-12-08",
+  "projectRef": "tbfhiqkivsoeuudlpkgi",
+  "mode": "REVIEW_ONLY_NO_DEPLOY",
+  "baseG31Run": 48059339440,
+  "qaObserved": {
+    "health": "ACTIVE_HEALTHY",
+    "userCount": 1,
+    "verifiedTotpCount": 1,
+    "sessionCount": 0,
+    "ownerSchemaPresent": false,
+    "ownerRolesPresent": false,
+    "securityWarning": "auth_leaked_password_protection"
+  },
+  "scope": {
+    "allowed": [
+      "READ_ONLY_CATALOG_REVIEW",
+      "DISPOSABLE_PG17_IDENTITY_TESTS",
+      "DBA_SECURITY_DESIGN_REVIEW"
+    ],
+    "forbidden": [
+      "HOSTED_QA_DDL",
+      "HOSTED_AUTH_CHANGE",
+      "PRODUCTION",
+      "MERGE_PR7",
+      "PURCHASE_CLOUD_SERVICES",
+      "ENABLE_WORM_RETENTION",
+      "CREATE_REAL_OWNER"
+    ]
+  },
+  "findings": [
+    {
+      "id": "G32-F01",
+      "status": "OPEN",
+      "severity": "CRITICAL",
+      "description": "G31 audit writer has minimum privilege, but maintainer role can create active OWNER for arbitrary subject without verifying JWT/session/MFA",
+      "evidence": "G32 disposable PG17 login tests 11 and 13; reproduction proves missing business gate, not hosted exploit",
+      "closure": "DBA/Security reviewed, server-authorized business command with real Auth session, recent MFA, scoped OWNER and transaction-safe revocation; verify on hosted QA only after approval"
+    },
+    {
+      "id": "G32-F02",
+      "status": "OPEN",
+      "severity": "HIGH",
+      "description": "session_user identifies PostgreSQL backend LOGIN, not Supabase end-user",
+      "evidence": "G32 tests 03,04 and 12",
+      "closure": "independent backend principal/subject binding contract with authenticated login and verified Auth subject, cryptographic provenance and audited actor"
+    },
+    {
+      "id": "G32-F03",
+      "status": "OPEN",
+      "severity": "HIGH",
+      "description": "SECURITY DEFINER remains privileged, even with NOLOGIN NOBYPASSRLS owner",
+      "evidence": "G31 tests 03–18; no independent DBA attestation",
+      "closure": "review ownership, inherited privileges, ACL, trigger origin, schema search_path, restore/tamper and role delegation by DBA+Security"
+    },
+    {
+      "id": "G32-F04",
+      "status": "OPEN",
+      "severity": "CRITICAL",
+      "description": "No actual Auth-backed pre-COMMIT revocation and V98 real integration",
+      "evidence": "G30 readiness 11 blockers; G31 tests are disposable",
+      "closure": "atomicity and race validation with real primary Auth/backend business transaction, OBS-04 closed"
+    },
+    {
+      "id": "G32-F05",
+      "status": "OPEN",
+      "severity": "HIGH",
+      "description": "No independent immutable audit sink, real CDC completeness or anti-rollback authority",
+      "evidence": "G24–G29 simulated signer and custody limitations",
+      "closure": "external authority, committed source, independent watermark, WORM/retention approved and tested"
+    },
+    {
+      "id": "G32-F06",
+      "status": "OPEN",
+      "severity": "HIGH",
+      "description": "QA restore and rollback for proposed OWNER migrations not independently approved",
+      "evidence": "No G32 hosted DDL, migration or backup performed",
+      "closure": "real QA-only backup/restore, rollback proof and generated migration via installed Supabase CLI"
+    },
+    {
+      "id": "G32-F07",
+      "status": "OPEN",
+      "severity": "HIGH",
+      "description": "Supabase security advisor warns leaked password protection disabled",
+      "evidence": "Supabase get_advisors security read-only 2026-12-08",
+      "closure": "Auth owner fixes warning or signs documented exception before real users"
+    },
+    {
+      "id": "G32-F08",
+      "status": "OPEN",
+      "severity": "CRITICAL",
+      "description": "V67 formal 0/32, PR7 draft and OBS-04 unresolved",
+      "evidence": "G30 reviewed status snapshot and GitHub PR7",
+      "closure": "V67 32/32 evidence, approved reviewers and explicit merge/production clearance"
+    }
+  ],
+  "checkpoints": [
+    {
+      "id": "Q0",
+      "name": "Confirm target and read-only inventory",
+      "authorized": true,
+      "performed": true
+    },
+    {
+      "id": "Q1",
+      "name": "Independent DBA/Security review of G31/G32 and maintainer identity design",
+      "authorized": false,
+      "performed": false
+    },
+    {
+      "id": "Q2",
+      "name": "Validate QA backup restore, rollback and migration generated via Supabase CLI --help",
+      "authorized": false,
+      "performed": false
+    },
+    {
+      "id": "Q3",
+      "name": "Approve narrow OWNER schema role grants on target QA project",
+      "authorized": false,
+      "performed": false
+    },
+    {
+      "id": "Q4",
+      "name": "Deploy reviewed OWNER schema to QA and verify privileges",
+      "authorized": false,
+      "performed": false
+    },
+    {
+      "id": "Q5",
+      "name": "Integrate live Auth MFA session precommit and V98/OBS04",
+      "authorized": false,
+      "performed": false
+    },
+    {
+      "id": "Q6",
+      "name": "Complete V67 formal, PR review and production release gates",
+      "authorized": false,
+      "performed": false
+    }
+  ],
+  "approvals": {
+    "dbaApproved": false,
+    "securityApproved": false,
+    "privacyApproved": false,
+    "qaDdlAuthorized": false,
+    "hostedAuthAuthorized": false,
+    "externalSpendAuthorizedUSD": 0,
+    "mergeAuthorized": false,
+    "productionAuthorized": false
+  },
+  "formalV67Pass": 0,
+  "obs04Closed": false,
+  "v98RealVerified": false,
+  "decision": "NO_GO",
+  "note": "This is a review-only machine-readable hold. Passing CI proves lab behavior, including missing authorization gate. It does NOT permit applying a migration or create a real OWNER."
+}
