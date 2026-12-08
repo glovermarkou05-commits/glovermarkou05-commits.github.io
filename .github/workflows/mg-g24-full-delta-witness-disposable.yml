@@ -1,0 +1,144 @@
+name: MG G24 OWNER signed full audit deltas witness v2 - disposable PG17
+on:
+  push:
+    branches:
+      - qa/mg-g24-owner-audit-v2-witness-20261207
+    paths:
+      - .github/workflows/mg-g24-full-delta-witness-disposable.yml
+      - apps/mg-web-studio-cloud/server/g24-owner-full-delta-witness.cjs
+      - apps/mg-web-studio-cloud/tests/g24-owner-full-delta-witness.test.cjs
+      - apps/mg-web-studio-cloud/qa/g24-disposable-audit-row-mapper.cjs
+      - apps/mg-web-studio-cloud/qa/g24-disposable-audit-export-readonly.sql
+      - apps/mg-web-studio-cloud/tests/g24-pg17-owner-audit-mapping.test.cjs
+      - apps/mg-web-studio-cloud/docs/G24-OWNER-AUDIT-V2-WITNESS-REVIEW-20261207.md
+      - apps/mg-web-studio-cloud/qa/g23-owner-audit-complete-deltas-disposable.sql
+      - apps/mg-web-studio-cloud/tests/g23-owner-audit-complete-deltas-pg17.test.cjs
+      - apps/mg-web-studio-cloud/docs/G23-OWNER-AUDIT-DELTA-REVIEW-20261207.md
+      - apps/mg-web-studio-cloud/server/g22-independent-audit-checkpoint.cjs
+      - apps/mg-web-studio-cloud/tests/g22-independent-audit-checkpoint.test.cjs
+      - apps/mg-web-studio-cloud/qa/g22-owner-audit-readonly-preflight.sql
+      - apps/mg-web-studio-cloud/docs/G22-QA-MIGRATION-INDEPENDENT-AUDIT-REVIEW-20261207.md
+permissions:
+  contents: read
+jobs:
+  review-only-disposable-pg17:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g24-owner-audit-v2-witness-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: g20-ci-synthetic-admin-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      CI: 'true'
+      G20_DISPOSABLE_ONLY: '1'
+      G21_DISPOSABLE_ONLY: '1'
+      G23_DISPOSABLE_ONLY: '1'
+      G24_DISPOSABLE_ONLY: '1'
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: g20-ci-synthetic-admin-only
+      PGSSLMODE: disable
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Get local PostgreSQL client
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql --version
+          pg_isready -h 127.0.0.1 -p 5432 -U postgres -d postgres
+      - name: Confirm only throwaway local PostgreSQL connection
+        run: |
+          test "$CI" = "true"
+          test "$G20_DISPOSABLE_ONLY" = "1"
+          test "$G21_DISPOSABLE_ONLY" = "1"
+          test "$G23_DISPOSABLE_ONLY" = "1"
+          test "$G24_DISPOSABLE_ONLY" = "1"
+          test "$PGHOST" = "127.0.0.1"
+          test "$PGPORT" = "5432"
+          test "$PGDATABASE" = "postgres"
+          test -z "$SUPABASE_URL"
+          test -z "$SUPABASE_DB_URL"
+          test -z "$DATABASE_URL"
+          test -z "$SUPABASE_SERVICE_ROLE_KEY"
+          test -z "$SUPABASE_ACCESS_TOKEN"
+      - name: Install G20 baseline ONLY in disposable container
+        run: |
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-bootstrap.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-owner-store-pg17-disposable-proposal.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-fixtures.sql
+      - name: Run G20 and earlier offline regressions
+        run: |
+          node --test \
+            apps/mg-web-studio-cloud/tests/v98-trusted-assurance-adapter.test.cjs \
+            apps/mg-web-studio-cloud/tests/g05-owner-identity-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs \
+            apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs \
+            apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g18-privileged-precommit-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g19-private-owner-qa-reader.test.cjs \
+            apps/mg-web-studio-cloud/tests/g20-owner-store-pg17-disposable.test.cjs
+      - name: Install G21 only after legacy regression in disposable container
+        run: |
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-disposable-proposal.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-ci-only-fixture.sql
+      - name: Run G21 lifecycle regression
+        run: node --test apps/mg-web-studio-cloud/tests/g21-owner-lifecycle-pg17-disposable.test.cjs
+      - name: Run G22 read-only catalog preflight and record audit coverage blocker
+        run: |
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g22-owner-audit-readonly-preflight.sql
+          fields="$(psql -X -w -A -t -v ON_ERROR_STOP=1 -c "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='mg_qa_owner_permissions' AND table_name='owner_change_audit' AND column_name IN ('old_allowed_actions','new_allowed_actions','old_not_before','new_not_before','old_not_after','new_not_after','old_subject','old_organization_id','old_site_id')")"
+          test "$fields" = "0"
+          echo "OBS-G22-01 CONFIRMED: G21 audit is missing authorization delta fields, QA rollout blocked."
+      - name: Syntax checks and independent Ed25519 witness mock tests
+        run: |
+          node --check apps/mg-web-studio-cloud/server/g22-independent-audit-checkpoint.cjs
+          node --check apps/mg-web-studio-cloud/tests/g22-independent-audit-checkpoint.test.cjs
+          node --test apps/mg-web-studio-cloud/tests/g22-independent-audit-checkpoint.test.cjs
+      - name: Apply G23 ONLY to disposable PG17 after G20 G21 G22 checks
+        run: |
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g23-owner-audit-complete-deltas-disposable.sql
+      - name: Test G23 complete audit deltas and revoked-owner immutability in disposable PG17
+        run: |
+          node --check apps/mg-web-studio-cloud/tests/g23-owner-audit-complete-deltas-pg17.test.cjs
+          node --test apps/mg-web-studio-cloud/tests/g23-owner-audit-complete-deltas-pg17.test.cjs
+      - name: G24 offline Ed25519 v2 full-delta receipt tamper and completeness tests
+        run: |
+          node --check apps/mg-web-studio-cloud/server/g24-owner-full-delta-witness.cjs
+          node --check apps/mg-web-studio-cloud/qa/g24-disposable-audit-row-mapper.cjs
+          node --check apps/mg-web-studio-cloud/tests/g24-owner-full-delta-witness.test.cjs
+          node --test apps/mg-web-studio-cloud/tests/g24-owner-full-delta-witness.test.cjs
+      - name: G24 real disposable PG17 audit export and signed V2 mapping
+        run: |
+          node --check apps/mg-web-studio-cloud/tests/g24-pg17-owner-audit-mapping.test.cjs
+          node --test apps/mg-web-studio-cloud/tests/g24-pg17-owner-audit-mapping.test.cjs
+      - name: Deny release despite all synthetic tests passing
+        if: always()
+        run: |
+          echo "G24 v2 receipt checks and source mapping run only on synthetic PG17 data."
+          echo "All action/validity deltas covered by synthetic V2; no independent signer, ingestion, or completeness."
+          echo "No hosted Supabase DDL, Auth login, RLS/grants change or deploy."
+          echo "V98 pending, V67 formal 0/32, OBS-04 pending, PR #7 DRAFT, production NO_GO."
