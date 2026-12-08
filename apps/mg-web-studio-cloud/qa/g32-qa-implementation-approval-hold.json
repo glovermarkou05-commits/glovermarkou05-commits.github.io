@@ -43,7 +43,7 @@
       "status": "OPEN",
       "severity": "HIGH",
       "description": "session_user identifies PostgreSQL backend LOGIN, not Supabase end-user",
-      "evidence": "G32 tests 03,04 and 12",
+      "evidence": "G32 PostgreSQL 17 tests 03, 04 and 12: distinct backend LOGIN session_user remains unchanged under SET LOCAL ROLE and is recorded in audit",
       "closure": "independent backend principal/subject binding contract with authenticated login and verified Auth subject, cryptographic provenance and audited actor"
     },
     {
