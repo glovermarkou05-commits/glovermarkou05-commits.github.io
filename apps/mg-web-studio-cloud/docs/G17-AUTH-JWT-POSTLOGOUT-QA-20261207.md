@@ -12,6 +12,27 @@ En G16 el propietario ejecutó una única autenticación de cuenta QA con su fac
 
 Una consulta posterior de solo lectura a Supabase confirmó proyecto `ACTIVE_HEALTHY`, 1 usuario, 1 factor `totp/verified`, 0 factores pendientes, 0 sesiones `auth.sessions`, 2 desafíos verificados (históricos), 0 filas actuales de `auth.mfa_amr_claims`. **G16 PASS como observación Auth real; V98 aún NO acreditado.**
 
+## Resultado REAL G17 — ejecución local del propietario
+
+**Observado el 7 de diciembre de 2026:** el propietario ejecutó el CLI G17 de forma interactiva contra la cuenta AUTH QA existente y comunicó exclusivamente los siguientes códigos, sin credenciales ni datos personales:
+
+```text
+USER_OBSERVED_QA_ONLY
+VERIFIED_TOTP_FACTOR_FOUND_QA_ONLY
+AUTH_TOTP_CHALLENGE_VERIFIED_QA_ONLY
+JWT_AAL2_PUBLIC_SIGNATURE_VERIFIED_QA_ONLY
+LOGOUT_ACCEPTED_REFRESH_TOKENS_REVOKED_ONLY
+POST_LOGOUT_JWT_REJECTED_BY_AUTH_QA_ONLY
+```
+
+**Resultado G17: PASS observacional de Auth GET /user tras sign-out.** El último código significa que el endpoint de identidad de Supabase Auth rechazó el JWT usado tras ese logout con HTTP **401 o 403**. El CLI no imprime ni conserva el JWT, el secreto TOTP, el código de 6 dígitos, correos, contraseñas, `session_id` ni contenido de la respuesta.
+
+**Corroboración independiente con `get_project` y SQL SELECT agregado (solo proyecto QA):** proyecto `ACTIVE_HEALTHY`; `auth.users=1`; `auth.sessions=0`; `auth.mfa_factors` TOTP verificados `1`; factores pendientes `0`; desafíos MFA con `verified_at` no nulo `3`; `auth.mfa_amr_claims=0`. Los 3 desafíos son un recuento histórico de toda la base, **no** una evidencia de la operación privilegiada ni del enlace a una sesión viva.
+
+**Límite explícito:** una respuesta 401/403 de `GET /user` después del logout no acredita revocación atómica previa al `COMMIT`, ni que PostgREST, Edge Functions, rutas comerciales o una transacción concurrente rechacen el mismo JWT. No modificar la evaluación formal V67 `0/32` ni declarar V98 `PASS`.
+
+**Evidencia de CI G17:** workflow de pruebas sin red [47961983594](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47961983594): **146/146 tests PASS**; son mocks offline y no equivalen a la observación Auth real anterior.
+
 ## Por qué G17
 Según la documentación oficial de sesiones de Supabase, el JWT de acceso puede mantener vigencia por `exp` después de ciertos cierres de sesión o revocaciones. El hecho de que una sesión ya no esté listada no prueba que una operación privilegiada en una transacción concurrente se bloquee antes de `COMMIT`. Solo se pretende estudiar la respuesta de una **lectura Auth GET /user** con el mismo JWT **después del logout**. No habrá replay de pagos, datos comerciales, operación privilegiada ni SQL.
 
