@@ -6,6 +6,16 @@
 **Supabase exclusivo de referencia:** `MG WEB STUDIO AUTH QA`, ID `tbfhiqkivsoeuudlpkgi`.
 **Decisión:** `NO_GO`; ningún cambio en entorno Supabase alojado ni producción, Auth, roles, RLS, PR o facturación.
 
+## Verificación G30 confirmada el 8 de diciembre de 2026
+
+**GitHub Actions [G30 #48056927631](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48056927631): `completed/success`, 406/406 tests PASS, 0 FAIL.** El desglose comprobado en logs es **388 regresiones G20–G29 + 12 pruebas nuevas de la consulta exacta G19 mediante `PREPARE/EXECUTE` en PostgreSQL 17 desechable + 6 validaciones del inventario y de NO_GO**. Esto demuestra que la consulta G19 analizada por PostgreSQL no tiene el error de coma inicialmente sospechado.
+
+Las dos ejecuciones preliminares G30 habían fallado únicamente por exigencias de longitud en los **tests del documento** (nombre abreviado de responsable y título `OBS-04`); se mantuvieron abiertos los 11 bloqueos y se ajustaron el test/etiqueta. En la versión aprobada no se cambiaron la lógica G19, RLS, reglas de autorización ni requisitos de seguridad reales.
+
+**Estado de Supabase QA verificado de solo lectura:** `ACTIVE_HEALTHY`, 1 usuario, 1 factor TOTP verificado, 0 sesiones, 0 roles y esquemas OWNER instalados, una migración alojada conocida `20261105003921`, y advertencia activa sobre protección de contraseñas filtradas. **PR #7** abierto como borrador sin fusión. No se ejecutaron DDL/GRANT/ROLE ni modificaciones de Auth, proveedores, compras o despliegues.
+
+**G30 cumple su objetivo de expediente y validación de sintaxis/ACL en PG17 descartable. NO_GO para QA real no autorizada y para producción.** Los 11 criterios del `qa/g30-readiness-gates.snapshot.json` siguen `OPEN`.
+
 ## 1. Evidencia: qué está probado y qué NO
 
 La ejecución **G29 [#48052522819](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48052522819)** verificó 388/388 tests en CI de laboratorio. Eso **no** prueba una integración real de los roles OWNER con Supabase Auth, COMMIT empresarial, custodia independiente o V67.
