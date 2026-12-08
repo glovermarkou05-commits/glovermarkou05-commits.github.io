@@ -14,8 +14,8 @@ function createG16QaExistingFactorProbe({scope,projectRef,request,readTotp,getJw
     typeof onCode!=='function')
   throw TypeError('G16_QA_SCOPE_DEPENDENCIES_REQUIRED');
  let running=false;
- async function run({email,password}={}){
-  if(running||typeof email!=='string'||email.length>350||
+ async function run({email,password,probeAfterLogout=false}={}){
+  if(running||typeof probeAfterLogout!=='boolean'||typeof email!=='string'||email.length>350||
      !/^[^\s@]{1,100}@[^\s@]{1,250}$/.test(email)||
      typeof password!=='string'||password.length<8||password.length>2048)
    return Object.freeze({code:'INVALID_LOCAL_QA_INPUT',ok:false,productionAuthorized:false});
@@ -90,7 +90,24 @@ function createG16QaExistingFactorProbe({scope,projectRef,request,readTotp,getJw
      path:'/logout?scope=local',accessToken:token,body:{}});
     emit(logout?.ok?'LOGOUT_ACCEPTED_REFRESH_TOKENS_REVOKED_ONLY':
      'LOGOUT_UNCONFIRMED_REVIEW_QA_SESSION');
-   }else emit('NO_ACTIVE_QA_SESSION');
+    // G17 optional: single read-only Auth observation AFTER logout.
+    // This does NOT test revocation atomicity at business COMMIT.
+    // No token or user details are ever returned or printed.
+    if(probeAfterLogout&&verified&&classification?.ok===true&&
+       logout?.ok===true){
+     const observed=await safeRequest({method:'GET',path:'/user',accessToken:token});
+     if(observed?.ok===true&&observed.data?.id===subject)
+      emit('POST_LOGOUT_JWT_STILL_ACCEPTED_BY_AUTH_QA_ONLY');
+     else if(observed?.ok===false&&[401,403].includes(observed.status))
+      emit('POST_LOGOUT_JWT_REJECTED_BY_AUTH_QA_ONLY');
+     else emit('POST_LOGOUT_JWT_INCONCLUSIVE_QA_ONLY');
+    }else if(probeAfterLogout){
+     emit('POST_LOGOUT_JWT_NOT_TESTED_QA_ONLY');
+    }
+   }else{
+    emit('NO_ACTIVE_QA_SESSION');
+    if(probeAfterLogout)emit('POST_LOGOUT_JWT_NOT_TESTED_QA_ONLY');
+   }
    token=null;subject=null;running=false;
   }
  }
@@ -143,7 +160,8 @@ async function getPinnedJwks(fetchImpl){
 }
 async function main(){
  const args=process.argv.slice(2);
- if(args.length!==2||args[0]!=='--live'||args[1]!=='--observe'||
+ if(args.length!==2||args[0]!=='--live'||
+    !['--observe','--observe-logout'].includes(args[1])||
     process.env.GITHUB_ACTIONS==='true'||!process.stdin.isTTY)
   throw Error('G16_INTERACTIVE_QA_ONLY');
  const request=createG08QaAuthTransport({
@@ -162,7 +180,7 @@ async function main(){
    nowSec:()=>Math.floor(Date.now()/1000),
    onCode:c=>process.stdout.write(c+'\n')
   });
-  await probe.run({email,password});
+  await probe.run({email,password,probeAfterLogout:args[1]==='--observe-logout'});
  }finally{password=undefined;}
 }
 if(require.main===module)
