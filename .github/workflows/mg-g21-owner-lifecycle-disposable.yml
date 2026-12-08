@@ -1,0 +1,103 @@
+name: MG G21 Owner lifecycle audit - disposable PostgreSQL17 only
+on:
+  push:
+    branches:
+      - qa/mg-g21-owner-lifecycle-audit-lab-20261207
+    paths:
+      - .github/workflows/mg-g21-owner-lifecycle-disposable.yml
+      - apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-disposable-proposal.sql
+      - apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-ci-only-fixture.sql
+      - apps/mg-web-studio-cloud/tests/g21-owner-lifecycle-pg17-disposable.test.cjs
+      - apps/mg-web-studio-cloud/docs/G21-OWNER-LIFECYCLE-REVIEW-CHECKLIST-20261207.md
+permissions:
+  contents: read
+jobs:
+  disposable-pg17-owner-lifecycle:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/qa/mg-g21-owner-lifecycle-audit-lab-20261207'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: g20-ci-synthetic-admin-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      CI: 'true'
+      G20_DISPOSABLE_ONLY: '1'
+      G21_DISPOSABLE_ONLY: '1'
+      PGHOST: 127.0.0.1
+      PGPORT: '5432'
+      PGUSER: postgres
+      PGDATABASE: postgres
+      PGPASSWORD: g20-ci-synthetic-admin-only
+      PGSSLMODE: disable
+    steps:
+      - name: Checkout without persisted credentials
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Setup Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Get psql client
+        run: |
+          if ! command -v psql >/dev/null 2>&1; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-client
+          fi
+          psql --version
+          pg_isready -h 127.0.0.1 -p 5432 -U postgres -d postgres
+      - name: Assert disposable local database only
+        run: |
+          test "$CI" = "true"
+          test "$G20_DISPOSABLE_ONLY" = "1"
+          test "$G21_DISPOSABLE_ONLY" = "1"
+          test "$PGHOST" = "127.0.0.1"
+          test "$PGPORT" = "5432"
+          test "$PGDATABASE" = "postgres"
+          test -z "${SUPABASE_URL:-}"
+          test -z "${SUPABASE_DB_URL:-}"
+          test -z "${DATABASE_URL:-}"
+          test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
+          test -z "${SUPABASE_ACCESS_TOKEN:-}"
+      - name: Install G20 baseline and G21 review-only design in disposable PG17
+        run: |
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-bootstrap.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-owner-store-pg17-disposable-proposal.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-fixtures.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-disposable-proposal.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-ci-only-fixture.sql
+      - name: JS syntax check
+        run: node --check apps/mg-web-studio-cloud/tests/g21-owner-lifecycle-pg17-disposable.test.cjs
+      - name: G20 PG17 and offline V98 G05 G07 G14 G15 G16 G18 G19 regressions
+        run: |
+          node --test \
+            apps/mg-web-studio-cloud/tests/v98-trusted-assurance-adapter.test.cjs \
+            apps/mg-web-studio-cloud/tests/g05-owner-identity-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g07-supabase-auth-aal-qa-probe.test.cjs \
+            apps/mg-web-studio-cloud/tests/g08-qa-totp-local-trial.test.cjs \
+            apps/mg-web-studio-cloud/tests/g15-v98-provenance-readonly.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-jwt-signature-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g16-existing-mfa-session-offline.test.cjs \
+            apps/mg-web-studio-cloud/tests/g18-privileged-precommit-qa-contract.test.cjs \
+            apps/mg-web-studio-cloud/tests/g19-private-owner-qa-reader.test.cjs \
+            apps/mg-web-studio-cloud/tests/g20-owner-store-pg17-disposable.test.cjs
+      - name: G21 grant suspend reinstate revoke and audit in disposable PG17
+        run: node --test apps/mg-web-studio-cloud/tests/g21-owner-lifecycle-pg17-disposable.test.cjs
+      - name: Release remains blocked
+        if: always()
+        run: |
+          echo "G21 laboratory only: no hosted Supabase changes, no production."
+          echo "Audit is NOT tamper-proof; no trusted external OWNER issuer."
+          echo "V98 real pending, V67 formal 0/32, OBS-04 pending."
+          echo "PR #7 remains DRAFT; no merge or deployment."
