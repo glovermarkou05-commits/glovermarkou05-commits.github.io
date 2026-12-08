@@ -88,7 +88,7 @@ BEGIN
       (subject,organization_id,site_id,database_actor,operation,
        old_active,new_active,old_revoked_at,new_revoked_at,
        old_allowed_actions,new_allowed_actions,
-       old_not_before,old_not_after,new_not_after,
+       old_not_before,new_not_before,old_not_after,new_not_after,
        old_subject,old_organization_id,old_site_id)
     VALUES
       (NEW.subject,NEW.organization_id,NEW.site_id,session_user::text,
