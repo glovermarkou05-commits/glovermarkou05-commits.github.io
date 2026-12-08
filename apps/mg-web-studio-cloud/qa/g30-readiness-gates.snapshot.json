@@ -1,0 +1,131 @@
+{
+  "schema": "MG_G30_QA_READINESS_MANIFEST_V1",
+  "projectRef": "tbfhiqkivsoeuudlpkgi",
+  "projectName": "MG WEB STUDIO AUTH QA",
+  "asOf": "2026-12-08",
+  "scope": "READ_ONLY_SNAPSHOT_AND_DISPOSABLE_PG17_REVIEW",
+  "priorLabEvidence": {
+    "runId": 48052522819,
+    "expectedTests": 388,
+    "conclusion": "success",
+    "actualHostedOwner": false,
+    "realV98Complete": false
+  },
+  "observedQa": {
+    "projectHealth": "ACTIVE_HEALTHY",
+    "usersCount": 1,
+    "verifiedTotpCount": 1,
+    "sessionsCount": 0,
+    "ownerSchemaInstalled": false,
+    "readerRoleInstalled": false,
+    "maintainerRoleInstalled": false,
+    "onlyKnownMigration": "20261105003921",
+    "securityWarning": "auth_leaked_password_protection"
+  },
+  "pullRequest": {
+    "number": 7,
+    "state": "open",
+    "draft": true,
+    "merged": false
+  },
+  "gates": [
+    {
+      "id": "G30-A01",
+      "title": "Modelo de datos OWNER y permisos",
+      "status": "OPEN",
+      "responsible": "DBA + responsable funcional",
+      "needs": "Revisar G20/G21/G23, identidad de org/site, UNIQUE, FK, rollback y schema privado, sin implantar scripts desechables",
+      "acceptance": "DDL revisado con migracion Supabase legitima, evidencia ACL/RLS/privilegios e identidad, QA autorizado"
+    },
+    {
+      "id": "G30-A02",
+      "title": "Auditoria del mantenedor no falsificable",
+      "status": "OPEN",
+      "responsible": "DBA + Seguridad independiente",
+      "needs": "Eliminar posibilidad de INSERT arbitrario a owner_change_audit por el mantenedor, retener deltas G23",
+      "acceptance": "Prueba negativa de forja bajo rol mantenedor + registro de origen comprobado"
+    },
+    {
+      "id": "G30-A03",
+      "title": "Conexión real reader G19",
+      "status": "OPEN",
+      "responsible": "DBA + Backend",
+      "needs": "Credencial separada, TLS real, columna SELECT mínimo y SQL probado en PG17",
+      "acceptance": "Auth de rol actual/session_user, SSL y consulta parametrizada en QA autorizado"
+    },
+    {
+      "id": "G30-A04",
+      "title": "JWT y sesión viva V98",
+      "status": "OPEN",
+      "responsible": "Backend Auth + Seguridad",
+      "needs": "JWKS firma issuer audience expiración, session_id en fuente primaria, revocación, MFA reciente ligado a la sesión",
+      "acceptance": "Prueba host real token->session->MFA que deniega token tras revocación"
+    },
+    {
+      "id": "G30-A05",
+      "title": "Revocación coordinada antes COMMIT",
+      "status": "OPEN",
+      "responsible": "DBA + arquitectura Auth",
+      "needs": "Definir mecanismo compartido de bloqueo/versión de revocación y transacción de negocio, sin asumir atomicidad de Auth externo",
+      "acceptance": "Carrera determinista revocación VS COMMIT con transacción real y denegación estable"
+    },
+    {
+      "id": "G30-A06",
+      "title": "Custodia externa y eventos confirmados",
+      "status": "OPEN",
+      "responsible": "Seguridad independiente + DBA",
+      "needs": "Fuente COMMITTED autentica, llave no exportable, ancla última ajena al DBA, WORM y reconciliación; G24-G29 son mocks",
+      "acceptance": "Pruebas reales de corte, pérdida, duplicado, replay, restore completo y retención"
+    },
+    {
+      "id": "G30-A07",
+      "title": "Protección contraseñas filtradas",
+      "status": "OPEN",
+      "responsible": "Responsable de Auth",
+      "needs": "Revisar advertencia auth_leaked_password_protection y política aplicable",
+      "acceptance": "Advisors actualizado sin advertencia o excepción escrita firmada"
+    },
+    {
+      "id": "G30-A08",
+      "title": "OBS-04",
+      "status": "OPEN",
+      "responsible": "Seguridad + QA",
+      "needs": "Definir evidencia original pendiente y cierre con casos reproducibles",
+      "acceptance": "Hallazgo formal aceptado por revisores"
+    },
+    {
+      "id": "G30-A09",
+      "title": "Matriz V67",
+      "status": "OPEN",
+      "responsible": "QA formal + seguridad",
+      "needs": "0 de 32 controles con evidencia formal de aceptación actualmente",
+      "acceptance": "32/32 con vínculos de evidencia real, sin usar PASS sintético como aprobación"
+    },
+    {
+      "id": "G30-A10",
+      "title": "Revisión PR #7 y versión de lanzamiento",
+      "status": "OPEN",
+      "responsible": "Revisores GitHub + responsable de publicación",
+      "needs": "PR #7 draft y rama G30 separada; validación de integración, privacidad y rollback antes de merge",
+      "acceptance": "Revisión de código independiente, controles aprobados y aprobación explícita de merge"
+    },
+    {
+      "id": "G30-A11",
+      "title": "Riesgos coste, región y retención",
+      "status": "OPEN",
+      "responsible": "Propietario + Privacidad + Seguridad",
+      "needs": "Volumen real, conservación legal, jurisdicción y presupuesto, sin contratos ni retención irreversible",
+      "acceptance": "Proveedor/región/periodo y presupuesto aprobados explícitamente"
+    }
+  ],
+  "decisions": {
+    "qaDdlAuthorized": false,
+    "qaAuthChangesAuthorized": false,
+    "externalPurchasesAuthorized": false,
+    "mergeAuthorized": false,
+    "productionAuthorized": false,
+    "formalV67Pass": 0,
+    "decision": "NO_GO"
+  },
+  "notes": "Snapshot de riesgos, no prueba de controles externos ni autorización de despliegue. No contiene credenciales, secretos, emails, identidad de usuarios ni datos personales."
+}
