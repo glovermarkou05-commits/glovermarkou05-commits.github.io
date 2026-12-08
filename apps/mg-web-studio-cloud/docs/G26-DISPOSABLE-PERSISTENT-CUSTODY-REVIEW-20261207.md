@@ -5,6 +5,14 @@
 **Rama aislada:** `qa/mg-g26-disposable-persistent-custody-20261207`.
 **Clasificación:** `CI_DISPOSABLE_ONLY` / `NO_DEPLOY` / producción `NO_GO`.
 
+## Validación G26 ejecutada y revisada
+
+**GitHub Actions [G26 #47986320086](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47986320086): `completed / success`**, con **312/312 pruebas PASS y 0 FAIL**: 190 previas hasta G20, 12 de G21, 16 de G22, 16 de G23, 24 de G24, 5 de G24/PG17, 24 de G25, 5 de G25/PG17 y **20 de G26**. Confirmadas en los logs del job y la etapa final `G26 SQLite two-file disposable persistent CAS crash, replay and rollback tests`.
+
+La prueba G26 reproduce **terminación real de procesos Python** antes y después del COMMIT, recuperación de journals al reiniciar y doble escritor contra revisión CAS; además muestra explícitamente que **restaurar ambos archivos a un mismo estado antiguo no es detectable con este diseño**. La aprobación es solamente del entorno PostgreSQL 17/SQLite local descartable de CI, no de una custodia real bajo otra autoridad.
+
+La comprobación de solo lectura posterior del Supabase `MG WEB STUDIO AUTH QA` confirmó estado `ACTIVE_HEALTHY`, un usuario, un TOTP verificado, cero sesiones y ningún esquema o rol `OWNER` real instalado. PR #7 sigue DRAFT y sin fusión. `V98`, `V67` (0/32) y `OBS-04` no cambian; producción permanece `NO_GO`.
+
 ## Resultado que heredamos y no reinterpretamos
 
 G25 [ejecución #47985098671](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47985098671) confirmó **292 de 292 pruebas PASS**: 263 de etapas anteriores, 24 del protocolo de custodia simulado y cinco contra filas ficticias de PostgreSQL 17. G25 verificó firma Ed25519 v2, secuencia de entrega, duplicados, conflictos de compare-and-swap y reclamación de marca de agua **aportada por simulación**. No incorporó un archivo duradero, un CDC real, almacenamiento externo ni prueba de integridad de todos los eventos.
