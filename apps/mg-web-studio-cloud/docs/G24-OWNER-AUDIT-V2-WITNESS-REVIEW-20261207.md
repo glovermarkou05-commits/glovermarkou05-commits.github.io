@@ -5,6 +5,14 @@
 **Rama aislada:** `qa/mg-g24-owner-audit-v2-witness-20261207`.
 **Clasificación:** `REVIEW_ONLY / DISPOSABLE_ONLY / NO_GO / NO_DEPLOY`.
 
+## Evidencia de ejecución G24 verificada
+
+**GitHub Actions [#47983343865](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47983343865): completed / success**, con **263/263 tests PASS, 0 FAIL**. Desglose comprobado en logs: 190 regresiones G20 y anteriores, 12 G21, 16 G22, 16 G23, 24 pruebas Ed25519 v2 nuevas y 5 pruebas contra filas G23 sintéticas reales en el PostgreSQL 17 desechable. Todos los pasos de CI finalizaron correctamente. El verificador **no** recibe claves privadas ni conecta con Supabase.
+
+**Verificación independiente del proyecto Supabase AUTH QA mediante conector y SELECT agregados:** estado `ACTIVE_HEALTHY`; 1 usuario QA, 1 factor TOTP verificado, 0 factores pendientes, 0 sesiones, y **ningún** esquema `mg_qa_owner_permissions` o rol `mg_qa_owner_reader` / `mg_qa_owner_maintainer`. La PR #7 continúa abierta como borrador no fusionado.
+
+**Resultado formal G24: PASS de contrato offline y mapping sobre PG17 sintético. NO_GO para OWNER real, auditoría externa, pruebas V98 y producción.** El checkpoint está verificado criptográficamente, pero no existe testigo externo real, ancla almacenada bajo otra autoridad ni evidencia de completitud/entrega de transacciones confirmadas.
+
 ## 1. Resultado de fases anteriores que sí consta
 
 - G14/G16/G17: autenticación temporal real con MFA TOTP, JWT AAL2 firmado y rechazo observado de `GET /user` después de logout. No acredita revocación atómica antes de un COMMIT de negocio.
