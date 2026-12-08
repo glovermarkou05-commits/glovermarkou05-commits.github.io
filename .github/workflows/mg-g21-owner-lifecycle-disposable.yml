@@ -70,13 +70,11 @@ jobs:
           test -z "${DATABASE_URL:-}"
           test -z "${SUPABASE_SERVICE_ROLE_KEY:-}"
           test -z "${SUPABASE_ACCESS_TOKEN:-}"
-      - name: Install G20 baseline and G21 review-only design in disposable PG17
+      - name: Install G20 baseline in disposable PG17
         run: |
           psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-bootstrap.sql
           psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-owner-store-pg17-disposable-proposal.sql
           psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g20-pg17-disposable-ci-fixtures.sql
-          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-disposable-proposal.sql
-          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-ci-only-fixture.sql
       - name: JS syntax check
         run: node --check apps/mg-web-studio-cloud/tests/g21-owner-lifecycle-pg17-disposable.test.cjs
       - name: G20 PG17 and offline V98 G05 G07 G14 G15 G16 G18 G19 regressions
@@ -92,6 +90,10 @@ jobs:
             apps/mg-web-studio-cloud/tests/g18-privileged-precommit-qa-contract.test.cjs \
             apps/mg-web-studio-cloud/tests/g19-private-owner-qa-reader.test.cjs \
             apps/mg-web-studio-cloud/tests/g20-owner-store-pg17-disposable.test.cjs
+      - name: Apply G21 only after G20 baseline security regression passed
+        run: |
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-disposable-proposal.sql
+          psql -X -w -v ON_ERROR_STOP=1 -f apps/mg-web-studio-cloud/qa/g21-owner-lifecycle-ci-only-fixture.sql
       - name: G21 grant suspend reinstate revoke and audit in disposable PG17
         run: node --test apps/mg-web-studio-cloud/tests/g21-owner-lifecycle-pg17-disposable.test.cjs
       - name: Release remains blocked
