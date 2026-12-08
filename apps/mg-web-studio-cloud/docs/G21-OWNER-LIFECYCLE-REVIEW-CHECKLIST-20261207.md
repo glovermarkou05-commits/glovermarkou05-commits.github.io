@@ -10,6 +10,16 @@
 - G20: un PostgreSQL 17 **desechable de GitHub Actions** ejecutó satisfactoriamente **190/190** casos de esquema/RLS, ACL, coincidencia de usuario/organización/sitio y prohibición de cambios con rol lector. La contraseña fixture de contenedor es sintética.
 - Lectura independiente del proyecto Supabase QA: `ACTIVE_HEALTHY`, un usuario de prueba, un factor TOTP verificado, cero sesiones activas. No existe aún `mg_qa_owner_permissions` ni `mg_qa_owner_reader` en el proyecto real. No se instaló el diseño G20 ni G21 en Supabase.
 
+## Resultado ejecutado G21 (confirmado en CI)
+
+**GitHub Actions:** [ejecución G21 #47966838203](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47966838203) — estado `completed / success`.
+
+**Total: 202/202 pruebas PASS, 0 FAIL, 0 omitidas**: 190 controles V98/G05/G07/G14/G15/G16/G18/G19/G20 aprobados **antes de instalar G21** en el contenedor; posteriormente se aplicó G21 en PostgreSQL 17 desechable y se aprobaron **12/12** pruebas reales adicionales. Las 12 comprobaron permisos de mantenedor, auditoría por trigger, alta/suspensión/restauración, revocación sin reactivación, rollback de cambio+auditoría, restricciones y roles sin acceso.
+
+Una corrida preliminar falló porque el test que prohibía `SECURITY DEFINER` interpretaba esa frase dentro de un **comentario SQL** como si fuese código ejecutable. Se ajustó el análisis para excluir comentarios y la ejecución definitiva del commit aprobado obtuvo 202/202 PASS. **El código SQL usa `SECURITY INVOKER`** y la prueba contra PostgreSQL real confirmó `pg_proc.prosecdef=false`.
+
+**La aprobación es exclusivamente de laboratorio**. No hay servicio real de administración OWNER, auditoría inmutable, verificación TLS real, integración con sesión/MFA activa de V98 ni bloqueo de revocación entre Auth y COMMIT. La aplicación del diseño a Supabase QA requiere autorización separada y revisión DBA/Seguridad; producción sigue `NO_GO`.
+
 ## 2. Qué prepara G21 (únicamente laboratorio)
 El archivo `qa/g21-owner-lifecycle-disposable-proposal.sql` presupone la instalación del fixture G20 en PostgreSQL 17 temporal y amplía el diseño:
 
