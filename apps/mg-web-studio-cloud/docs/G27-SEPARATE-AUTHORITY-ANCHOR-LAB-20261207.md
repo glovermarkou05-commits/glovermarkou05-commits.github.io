@@ -5,6 +5,14 @@
 **Rama QA aislada:** `qa/mg-g27-separate-authority-anchor-lab-20261207`.
 **Restricción:** `DISPOSABLE-ONLY`, `REVIEW_ONLY`, `NO_DEPLOY`, `NO_GO`.
 
+## Evidencia CI confirmada
+
+[**G27 #47987877450**](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47987877450) terminó `completed/success` con **332/332 pruebas PASS, 0 FAIL, 0 omitidas**: 190 regresiones G20 y anteriores, 12 G21, 16 G22, 16 G23, 24 G24, 5 G24/PG17, 24 G25, 5 G25/PG17, 20 G26 y **20 G27**. Las pruebas G27 se ejecutaron con procesos reales Node y SQLite temporales dentro de GitHub Actions; ninguna estuvo conectada a Supabase alojado.
+
+La primera ejecución G27 falló al crear el verificador por una expresión regular de UUID que exigía erróneamente cuatro bloques en lugar de cinco. Tras corregir la validación, la segunda ejecución completa pasó **332/332**, sin relajar controles de firma, autoridad ni denegación. Los resultados siguen siendo **solo de laboratorio** y en ningún caso convierten la autoridad simulada en externa real.
+
+La consulta agregada de solo lectura al proyecto Supabase `MG WEB STUDIO AUTH QA` comprobó `ACTIVE_HEALTHY`, **un usuario de prueba, un TOTP verificado, cero sesiones activas y ningún esquema o rol OWNER instalado**. GitHub PR #7 sigue `DRAFT` y `merged=false`. V98/OBS-04 siguen pendientes; V67 formal `0/32`; producción `NO_GO`.
+
 ## 1. Qué demostró G26 y qué buscamos en G27
 
 G26 completó [312/312 pruebas](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47986442151) entre controles anteriores y 20 nuevas sobre archivos SQLite temporales en GitHub Actions. Las pruebas mostraron que es posible recuperar una transacción interrumpida y detectar la restauración antigua de **uno** de los dos archivos, pero restaurar **ambos** a una revisión anterior coherente pasaba inadvertido.
