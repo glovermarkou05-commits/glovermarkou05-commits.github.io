@@ -5,6 +5,16 @@
 **Rama aislada:** `qa/mg-g25-custody-ledger-synthetic-20261207`.
 **Clasificación:** `REVIEW_ONLY / OFFLINE_SYNTHETIC / NO_GO`. No es un despliegue.
 
+## Evidencia G25 — ejecución final revisada
+
+**GitHub Actions:** [G25 #47984974740](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47984974740), `completed/success`. **292/292 tests PASS, 0 FAIL**, comprobados en los logs: 190 regresiones G20 y anteriores, 12 G21, 16 G22, 16 G23, 24 G24 v2, 5 G24/PG17, **24 G25 de contrato de custodia simulado y 5 G25/PG17**. Las dos últimas suites G25 finalizaron con 24/24 y 5/5 respectivamente.
+
+La primera corrida de esta rama obtuvo 287 PASS / 1 FAIL debido a un error en el **test adversarial** que pretendía modificar un objeto congelado por el mapper. Se corrigió el test para usar una copia del evento y la siguiente ejecución completa quedó verde. No se debilitó la inmutabilidad de G24 ni se alteró la lógica de verificación.
+
+**Verificación posterior de Supabase Auth QA solamente con lectura:** proyecto `ACTIVE_HEALTHY`; 1 usuario QA, 1 TOTP verificado y 0 sesiones, sin esquema/roles OWNER. PR #7 conserva estado `DRAFT` y no está fusionada.
+
+**G25 se aprueba exclusivamente como simulación de protocolo y pruebas contra registros PostgreSQL ficticios**, no como custodia externa implementada, garantía de completitud de origen, almacenamiento WORM ni autorización comercial. El `NO_GO` de V98/V67/OBS-04 y producción no se modifica.
+
 ## 1. Qué ha sido verificado hasta G24
 
 - G14/G16/G17: Auth QA real con TOTP, JWT AAL2 firmado y rechazo de `GET /user` después del logout; **no acredita revocación atómica de operaciones de negocio**.
