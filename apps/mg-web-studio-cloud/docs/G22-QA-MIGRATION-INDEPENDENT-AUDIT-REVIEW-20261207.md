@@ -13,6 +13,16 @@
 - **G21**: PostgreSQL 17 desechable y regresiones, **202/202** PASS (190 del baseline + 12 de ciclo y auditoría), sin integración con Supabase real. Su auditoría es interna y no tiene garantías independientes de inmutabilidad ni procedencia.
 - **Preflight G22 de solo lectura**: el proyecto Supabase QA conserva un usuario temporal, un TOTP verificado, 0 sesiones y **no** tiene instalados `mg_qa_owner_permissions`, `mg_qa_owner_reader` o `mg_qa_owner_maintainer`. La PR #7 sigue DRAFT.
 
+## Evidencias ejecutadas G22 y último estado de QA
+
+**GitHub Actions:** [G22 #47969389309](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47969389309) terminó `completed/success` con **218 de 218 tests aprobados, 0 fallidos**: 190 regresiones G20 y anteriores, 12 pruebas reales G21 en PostgreSQL 17 desechable y 16 casos G22 de firma y manipulación sintética. El preflight SQL del contenedor confirmó la brecha de auditoría: **0 de los 9 campos de diferencias de privilegios propuestos están en G21**. Esto es un hallazgo bloqueante, no una prueba de producción.
+
+**Supabase QA (solo lectura):** la ejecución exacta de `qa/g22-owner-audit-readonly-preflight.sql` confirmó `database_name=postgres`, `replica=false`, esquema OWNER inexistente, rol lector inexistente, rol mantenedor inexistente, tablas OWNER inexistentes, `audit_privilege_delta_fields_present=0` y 0 funciones `SECURITY DEFINER` en el esquema OWNER (porque aún no existe). Se conservó el usuario QA y factor TOTP existente.
+
+**Advisors de seguridad:** Supabase indicó **WARN** `auth_leaked_password_protection` — `Leaked Password Protection Disabled`. Esta configuración es independiente de G22, pero debe revisarse antes de dar acceso a usuarios reales. No se cambió Auth; referencia: https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection .
+
+**Historial de migraciones actual del QA consultado:** solo se devolvió `20261105003921` (`mg_web_studio_v134_qa_private_mfa_locked_roles`). No existe entrada de migración OWNER G20/G21/G22 en el proyecto alojado.
+
 ## 2. Hallazgos bloqueantes para migración
 
 **OBS-G22-01 · Cobertura insuficiente de la auditoría G21.** La tabla `owner_change_audit` únicamente conserva `subject`, `organization_id`, `site_id` **nuevos**, `database_actor`, operación, `old/new active`, `old/new revoked_at` y hora. No guarda **antes y después de `allowed_actions`**, `not_before/not_after` ni las claves originales de una relación modificada. Por tanto **no permite reconstruir qué privilegios cambian** en un `UPDATE`. Además el rol mantenedor de laboratorio puede actualizar campos identificadores `subject`, `organization_id` o `site_id`. No instalar esta propuesta sin bloquear modificaciones de claves, añadir auditoría diferencial completa y revisar controles de integridad.
