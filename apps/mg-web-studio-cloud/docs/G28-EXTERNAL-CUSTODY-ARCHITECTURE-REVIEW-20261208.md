@@ -6,6 +6,14 @@
 **Alcance:** diseño + verificación offline de completitud de documentación, **sin activar servicios, sin costos, sin migraciones y sin cambios reales de Supabase**.
 **Decisión:** `REVIEW_ONLY / NO_GO / NO_DEPLOY`.
 
+## Validación G28 ejecutada el 8 de diciembre de 2026
+
+**GitHub Actions [G28 #48050637172](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48050637172) `completed/success`**, con **356 pruebas PASS / 0 FAIL**: 190 previas G20, 12 G21, 16 G22, 16 G23, 24 G24 offline, 5 G24/PG17, 24 G25, 5 G25/PG17, 20 G26 SQLite, 20 G27 testigo simulado, **24 G28 validación documental estricta**. Todas se ejecutaron sin desplegar a Supabase alojado ni contratar servicios externos.
+
+**Corte Supabase QA (solo SELECT):** `MG WEB STUDIO AUTH QA` sigue `ACTIVE_HEALTHY`; un usuario QA, un factor TOTP verificado, cero sesiones y ausencia de esquema/roles OWNER. La PR #7 permanece en borrador, sin merge. El número de pruebas supera 350, pero ninguna de ellas acredita que exista una autoridad independiente real ni habilita producción.
+
+**Resultado formal:** `G28_DOCUMENTATION_REVIEW_ONLY` puede informar `G28_DESIGN_CHECKLIST_COMPLETE_NOT_APPROVED`, nunca `QA_MIGRATION_APPROVED` o `PRODUCTION_GO`. Se requiere revisión de DBA y Seguridad ajenos al administrador OWNER, retención y presupuesto expresamente aprobados, además de pruebas de CDC/COMMIT reales y V98/V67/OBS-04.
+
 ## A. Evidencia de origen y límites
 
 - G27 fue probado [332/332 PASS](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/47987996490) en un único runner de CI. Al conservar el ancla G27, detectó retroceso conjunto de los dos SQLite G26; al permitir retroceso también del custodio, demostró que **no tiene separación administrativa real**. Reproducir un recibo antiguo firmado como último sigue siendo un ataque viable.
