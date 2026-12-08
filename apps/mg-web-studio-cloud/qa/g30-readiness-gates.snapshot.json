@@ -87,7 +87,7 @@
     },
     {
       "id": "G30-A08",
-      "title": "OBS-04",
+      "title": "Cierre formal del hallazgo OBS-04",
       "status": "OPEN",
       "responsible": "Seguridad + QA",
       "needs": "Definir evidencia original pendiente y cierre con casos reproducibles",
