@@ -6,6 +6,16 @@
 **Alcance:** PostgreSQL 17 desechable y revisión de diseño. **NO_GO / NO_DEPLOY / $0 de nuevos servicios / ninguna escritura en Supabase alojado.**
 **Base auditada:** G31 [426/426 PASS](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48059339440).
 
+## Validación G32 confirmada (solo PostgreSQL desechable)
+
+[**GitHub Actions G32 #48065310511**](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48065310511) concluyó `completed/success`: **448/448 pruebas PASS, 0 fallidas**, incluidas las 426 de G31, **16 pruebas nuevas con dos LOGIN PostgreSQL reales en un contenedor temporal**, y **6 verificaciones del bloqueo de aprobación QA**. Todas las identidades, contraseñas, organizaciones y sitios son ficticios.
+
+**Evidencia positiva limitada:** la cuenta de backend sin `SET ROLE` no puede escribir los vínculos, una cuenta sin membresía no puede elevar privilegios, `mg_qa_owner_audit_writer` no puede ser asumido por backend, el mantenedor no puede escribir directamente en el historial y el trigger preserva los cambios y revocaciones. La lista de comprobaciones demuestra, además, la **brecha G32-F01**: el backend autorizado a `SET ROLE` sí puede conceder y modificar OWNER para cualquier UUID sin prueba JWT/sesión/MFA. Por diseño, cada puerta posterior a Q0 sigue bloqueada; `decision=NO_GO`.
+
+La primera CI G32 fue 16/16 en PostgreSQL, pero 5/6 en las pruebas documentales, porque la evidencia de G32-F02 era una descripción abreviada. Se amplió esa descripción sin cambiar restricciones y la **segunda ejecución completa pasó 448/448**. Las pruebas de seguridad nunca fueron relajadas.
+
+**Supabase real:** no se aplicó ninguna migración, no se crearon roles externos, no se alteraron usuarios, sesiones ni TOTP, y no se fusionó PR #7. El trabajo es un paquete para revisión DBA/Seguridad, no un parche que corrija aún la brecha funcional.
+
 ## Conclusión de seguridad G32
 
 G31 protegió frente a **INSERT directo de registros de auditoría falsos** por el mantenedor, usando `mg_qa_owner_audit_writer` NOLOGIN y un trigger privado `SECURITY DEFINER` con privilegios acotados. Esa protección es valiosa, pero **NO demuestra que el mantenedor tenga autorización de negocio para conceder o modificar el rol OWNER**.
