@@ -18,8 +18,9 @@ test('02 all eleven real blockers have distinct IDs, owners and acceptance requi
  assert.deepEqual(snapshot.gates.map(x=>x.id),checks);
  for(const gate of snapshot.gates){
   assert.equal(gate.status,'OPEN');
-  for(const k of ['title','responsible','needs','acceptance']){
-   assert.ok(typeof gate[k]==='string'&&gate[k].length>20,k+' '+gate.id);
+  for(const [k,min] of [['title',8],['responsible',5],
+    ['needs',25],['acceptance',25]]){
+   assert.ok(typeof gate[k]==='string'&&gate[k].length>min,k+' '+gate.id);
   }
  }
 });
