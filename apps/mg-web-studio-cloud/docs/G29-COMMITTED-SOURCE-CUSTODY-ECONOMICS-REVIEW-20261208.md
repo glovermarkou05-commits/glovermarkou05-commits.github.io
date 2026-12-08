@@ -6,6 +6,14 @@
 **Clasificación:** `OFFLINE_REVIEW_ONLY / NO_DEPLOY / NO_GO`.
 **Gasto autorizado para G29:** **USD 0**. No se contrataron ni configuraron servicios.
 
+## Validación ejecutada G29 — 8 de diciembre de 2026
+
+**GitHub Actions [ejecución #48052371611](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48052371611) terminó `completed/success`**, **388/388 pruebas PASS, 0 FAIL y 0 omitidas**. Desglose: 356 pruebas previas hasta G28, **24 casos G29 de reconciliación de tres manifestaciones ficticias y 8 casos G29 de capacidad/cero gasto**. No se ejecutó código contra una instancia PostgreSQL alojada ni se activaron recursos de proveedores.
+
+**Lectura real de Supabase AUTH QA (metadatos agregados, sin escrituras):** `ACTIVE_HEALTHY`, 1 usuario QA, 1 factor TOTP verificado, 0 sesiones activas; esquema y roles `mg_qa_owner_permissions`, `mg_qa_owner_reader` y `mg_qa_owner_maintainer` **no instalados**. La PR #7 sigue `DRAFT`, `merged=false`.
+
+El PASS solo certifica **contratos offline, comprobaciones de documentación y ensayos en contenedores desechables**. `V98` real, `OBS-04`, `V67` (0/32 formales), integridad de COMMIT independiente y producción siguen `NO_GO`. Presupuesto de G29: USD 0 autorizado; sin facturas ni servicios nuevos contratados.
+
 ## 1. Estado anterior y finalidad
 
 G28 [ejecución definitiva #48050794233](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48050794233) cerró **356/356 pruebas PASS**, sin validación de custodia externa verdadera. Sus 18 requisitos son controles documentales que ningún usuario ni programa puede convertir unilateralmente en autorización de despliegue.
