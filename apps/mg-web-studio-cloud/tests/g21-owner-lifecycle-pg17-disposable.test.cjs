@@ -100,13 +100,13 @@ test('08 ROLLBACK removes both OWNER update and its audit record together',()=>{
  const count=good("SELECT count(*) FROM "+A+" WHERE subject='"+USER+"'");
  good('BEGIN; UPDATE '+T+" SET active=false WHERE subject='"+USER+"'; ROLLBACK;",M);
  eq("SELECT count(*) FROM "+A+" WHERE subject='"+USER+"'",count);
- eq("SELECT active FROM "+T+" WHERE subject='"+USER+"'",'true');
+ eq("SELECT active::text FROM "+T+" WHERE subject='"+USER+"'",'true');
 });
 test('09 revocation is audited, immediately hidden by forced RLS reader',()=>{
  good("UPDATE "+T+" SET active=false,revoked_at=now() WHERE subject='"+USER+"'",M);
  eq("SELECT count(*) FROM "+T+" WHERE subject='"+USER+"'",0,reader);
  eq("SELECT count(*) FROM "+A+" WHERE subject='"+USER+"'",4);
- eq("SELECT new_revoked_at IS NOT NULL FROM "+A+" WHERE subject='"+USER+"' ORDER BY change_id DESC LIMIT 1",'true');
+ eq("SELECT (new_revoked_at IS NOT NULL)::text FROM "+A+" WHERE subject='"+USER+"' ORDER BY change_id DESC LIMIT 1",'true');
 });
 test('10 revoked binding cannot be restored through UPDATE',()=>{
  fails("UPDATE "+T+" SET active=true,revoked_at=NULL WHERE subject='"+USER+"'",M);
