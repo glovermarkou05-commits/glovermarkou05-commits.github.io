@@ -6,6 +6,16 @@
 **Decisión:** `DISPOSABLE_PG17_ONLY / REVIEW_ONLY / NO_GO`.
 **Cambios al proyecto Supabase alojado:** **NINGUNO**. Propuestas G20/G21/G23/G31 solo se ejecutan en un PostgreSQL 17 temporal.
 
+## Evidencia de aceptación G31, solo laboratorio
+
+La ejecución [GitHub Actions G31 #48059155082](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48059155082) concluyó `completed/success` con **426/426 pruebas PASS, 0 fallos**: 406 regresiones G20–G30 y 20 controles nuevos G31 en PostgreSQL 17 descartable.
+
+En ejecución de PostgreSQL real desechable, el mantenedor `mg_qa_owner_maintainer` recibió `permission denied` al intentar insertar directamente en `owner_change_audit`; las operaciones de alta, modificación de acciones y revocación de vínculos OWNER continuaron creando filas de auditoría mediante trigger. La función `SECURITY DEFINER` quedó propiedad del rol dedicado `mg_qa_owner_audit_writer` NOLOGIN/NOBYPASSRLS, con EXECUTE no público, permisos mínimos y FORCE RLS.
+
+Dos ejecuciones preliminares encontraron defectos de pruebas (identificadores ficticios de G23 reutilizados y el pseudorrol `PUBLIC` consultado como si fuera LOGIN) y luego un **error SQL real de G31 en la lista de columnas del UPDATE** (faltaba `new_not_before`). Se corrigió el SQL sin quitar la cobertura de deltas G23 y la ejecución completa pasó.
+
+**Esta aprobación no cierra `G30-A02` en QA alojado**. Siguen por revisar: gobernanza de la función privilegiada, identidad PostgreSQL `session_user` frente a identidad comercial, quién puede convertirse en mantenedor, alteración por DBA/superusuarios, log independiente, transacciones COMMITTED, autenticación de sesión/MFA y revocación atómica. `OBS-04`, `V98`, `V67` formal (0/32) y producción continúan `NO_GO`.
+
 ## 1. ¿Qué corregimos de verdad?
 
 El inventario G30 acreditó 406/406 controles de laboratorio y **11 bloqueos de seguridad todavía abiertos**. El bloqueo G30-A02 / OBS-G22-02 es concreto: G21 concedía `INSERT` directo a `mg_qa_owner_maintainer` sobre `owner_change_audit`. Aunque el trigger G23 registraba acciones y cambios, un mantenedor podía fabricar un evento arbitrario sin modificar la tabla de permisos.
