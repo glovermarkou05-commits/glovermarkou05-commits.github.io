@@ -6,6 +6,7 @@ on:
     paths:
       - .github/workflows/mg-g33-disposable-owner-atomicity.yml
       - apps/mg-web-studio-cloud/qa/g33-pg17-owner-atomicity-fixture.sql
+      - apps/mg-web-studio-cloud/qa/g33-pg17-owner-concurrency.py
       - apps/mg-web-studio-cloud/qa/g33-owner-authorization-simulator.cjs
       - apps/mg-web-studio-cloud/qa/g33-sqlite-fixture-receipts.cjs
       - apps/mg-web-studio-cloud/tests/g33-owner-authorization-simulator.test.cjs
@@ -37,10 +38,14 @@ jobs:
           node-version: '24'
       - name: Check offline authorization and SQLite receipts
         run: node --test apps/mg-web-studio-cloud/tests/g33-owner-authorization-simulator.test.cjs
-      - name: Verify changes and audit using temporary PostgreSQL tables
+      - name: Verify changes and audit in the disposable PostgreSQL fixture
         env:
           FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
         run: |
           test -n "$FIXTURE_CONTAINER"
           docker exec -i "$FIXTURE_CONTAINER" psql -X -w -U g33_fixture -d g33_disposable \
             < apps/mg-web-studio-cloud/qa/g33-pg17-owner-atomicity-fixture.sql
+      - name: Check concurrent sessions against the same OWNER binding
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: python3 apps/mg-web-studio-cloud/qa/g33-pg17-owner-concurrency.py
