@@ -1,11 +1,19 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
 const { generateKeyPairSync, randomUUID, sign } = require('node:crypto');
+const { once } = require('node:events');
+const { mkdtempSync, rmSync } = require('node:fs');
+const { tmpdir } = require('node:os');
+const { join } = require('node:path');
+const { DatabaseSync } = require('node:sqlite');
 const { test } = require('node:test');
 const {
   createG33OwnerAuthorizationSimulator, DOMAIN
 } = require('../qa/g33-owner-authorization-simulator.cjs');
+const sqliteReceiptModule = require.resolve('../qa/g33-sqlite-fixture-receipts.cjs');
+const { openG33SqliteFixtureReceipts } = require(sqliteReceiptModule);
 
 const keys = generateKeyPairSync('ed25519');
 const otherKeys = generateKeyPairSync('ed25519');
@@ -168,4 +176,131 @@ test('fails closed if the current-authority provider fails', () => {
     readFixtureAuthority() { throw new Error('fixture unavailable'); }
   });
   assert.deepEqual(simulator.dryRun(input()), DENIED);
+});
+
+function disposableReceipts(t) {
+  const directory = mkdtempSync(join(tmpdir(), 'mg-g33-receipts-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  return { scope: 'G33_DISPOSABLE_SQLITE_ONLY', filename: join(directory, 'receipts.sqlite') };
+}
+
+test('retains a simulated receipt when both the simulator and database are reopened', t => {
+  const options = disposableReceipts(t);
+  const { input, config } = fixture();
+  const command = input();
+
+  const initial = openG33SqliteFixtureReceipts(options);
+  try {
+    const simulator = createG33OwnerAuthorizationSimulator({
+      ...config, recordFixtureReceipt: initial.record
+    });
+    assert.deepEqual(simulator.dryRun(command), ACCEPTED);
+  } finally {
+    initial.close();
+  }
+
+  const reopened = openG33SqliteFixtureReceipts(options);
+  try {
+    const simulator = createG33OwnerAuthorizationSimulator({
+      ...config, recordFixtureReceipt: reopened.record
+    });
+    assert.deepEqual(simulator.dryRun(command), DENIED);
+    assert.deepEqual(simulator.dryRun(input({ eventId: randomUUID() })), DENIED);
+  } finally {
+    reopened.close();
+  }
+});
+
+test('a denied authority does not spend a persistent receipt', t => {
+  const receipts = openG33SqliteFixtureReceipts(disposableReceipts(t));
+  try {
+    const { input, authority, config } = fixture();
+    const simulator = createG33OwnerAuthorizationSimulator({
+      ...config, recordFixtureReceipt: receipts.record
+    });
+    authority.sessionActive = false;
+    assert.deepEqual(simulator.dryRun(input()), DENIED);
+    authority.sessionActive = true;
+    assert.deepEqual(simulator.dryRun(input()), ACCEPTED);
+  } finally {
+    receipts.close();
+  }
+});
+
+test('a conflicting identifier does not reserve the other identifier', t => {
+  const receipts = openG33SqliteFixtureReceipts(disposableReceipts(t));
+  try {
+    const first = { eventId: randomUUID(), requestId: randomUUID() };
+    const second = { eventId: randomUUID(), requestId: randomUUID() };
+    assert.equal(receipts.record(first), true);
+    assert.equal(receipts.record({ ...first, requestId: second.requestId }), false);
+    assert.equal(receipts.record({ ...first, eventId: second.eventId }), false);
+    assert.equal(receipts.record(second), true);
+  } finally {
+    receipts.close();
+  }
+});
+
+test('a database write lock denies the simulation and permits a later retry', t => {
+  const options = disposableReceipts(t);
+  const receipts = openG33SqliteFixtureReceipts(options);
+  const blocker = new DatabaseSync(options.filename);
+  try {
+    const { input, config } = fixture();
+    const command = input();
+    const simulator = createG33OwnerAuthorizationSimulator({
+      ...config, recordFixtureReceipt: receipts.record
+    });
+    blocker.exec('BEGIN IMMEDIATE');
+    try {
+      assert.deepEqual(simulator.dryRun(command), DENIED);
+    } finally {
+      blocker.exec('ROLLBACK');
+    }
+    assert.deepEqual(simulator.dryRun(command), ACCEPTED);
+    assert.deepEqual(simulator.dryRun(command), DENIED);
+  } finally {
+    blocker.close();
+    receipts.close();
+  }
+});
+
+const receiptWorker = `
+  const { openG33SqliteFixtureReceipts } = require(process.argv[1]);
+  const store = openG33SqliteFixtureReceipts(JSON.parse(process.argv[2]));
+  process.once('message', receipt => {
+    const recorded = store.record(receipt);
+    store.close();
+    process.send(recorded, () => process.disconnect());
+  });
+  process.send('ready');
+`;
+
+test('two independent processes record the same event only once', { timeout: 5000 }, async t => {
+  const options = disposableReceipts(t);
+  openG33SqliteFixtureReceipts(options).close();
+  const workers = Array.from({ length: 2 }, () => spawn(
+    process.execPath, ['-e', receiptWorker, sqliteReceiptModule, JSON.stringify(options)],
+    { stdio: ['ignore', 'ignore', 'inherit', 'ipc'] }
+  ));
+  t.after(() => workers.forEach(worker => {
+    if (worker.exitCode === null) worker.kill();
+  }));
+
+  const exited = workers.map(worker => once(worker, 'exit'));
+  const ready = await Promise.all(workers.map(worker => once(worker, 'message')));
+  assert.deepEqual(ready.map(([message]) => message), ['ready', 'ready']);
+  const responses = workers.map(worker => once(worker, 'message'));
+  const eventId = randomUUID();
+  workers.forEach(worker => worker.send({ eventId, requestId: randomUUID() }));
+  const recorded = (await Promise.all(responses)).map(([message]) => message).sort();
+  assert.deepEqual(recorded, [false, true]);
+  assert.deepEqual(await Promise.all(exited), [[0, null], [0, null]]);
+
+  const database = new DatabaseSync(options.filename, { readOnly: true });
+  try {
+    assert.equal(database.prepare('SELECT COUNT(*) AS count FROM owner_fixture_receipts').get().count, 1);
+  } finally {
+    database.close();
+  }
 });

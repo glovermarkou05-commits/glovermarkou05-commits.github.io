@@ -51,9 +51,17 @@ Q1 queda pendiente de revisión independiente. Para avanzar a Q3, Q2 debe aporta
 
 La [simulación G33](../qa/g33-owner-authorization-simulator.cjs) verifica un comprobante Ed25519 con una clave pública fijada en la configuración y exige coincidencia exacta con la identidad y el alcance de la solicitud. Las identidades, la sesión, el evento MFA y la autoridad vigente proceden de fixtures. La clave privada se genera para las pruebas. El límite de 30 segundos del comprobante es un parámetro del laboratorio, pendiente de revisión Q1. Para Ed25519 se usa la [API criptográfica de Node.js](https://nodejs.org/api/crypto.html#cryptoverifyalgorithm-data-key-signature-callback).
 
-Las [25 pruebas locales](../tests/g33-owner-authorization-simulator.test.cjs) pasaron con Node.js 24.22.3. Cubren firma, identidad, MFA y vigencia, organización y sitio, permiso de delegación, versiones, concesión, actualización, revocación y consumo único de evento y solicitud en memoria. Se reproducen desde el directorio de esta aplicación con `node --test tests/g33-owner-authorization-simulator.test.cjs`.
+Las [30 pruebas locales](../tests/g33-owner-authorization-simulator.test.cjs) pasaron con Node.js 24.22.3. Se reproducen desde el directorio de esta aplicación con `node --test tests/g33-owner-authorization-simulator.test.cjs`. Las primeras 25 usan el registro en memoria. Cinco casos adicionales usan un archivo SQLite desechable y el [registrador de comprobantes](../qa/g33-sqlite-fixture-receipts.cjs).
 
-El registro de consumo existe durante la instancia local y modela el rechazo de duplicados. Falta demostrar persistencia, concurrencia entre procesos, transacción de negocio con auditoría, conciliación de confirmación desconocida y coordinación con revocación de Supabase Auth. Q1 sigue pendiente de revisión independiente.
+| Caso SQLite | Resultado observado |
+| --- | --- |
+| Cerrar y volver a abrir el archivo | El simulador rechaza el comprobante ya registrado, incluso si la misma solicitud presenta otro evento |
+| Autoridad denegada | El rechazo deja disponible el comprobante para un intento que sí cumpla las verificaciones |
+| Conflicto por evento o solicitud | La colisión en cualquiera de los dos identificadores deja libre el otro |
+| Archivo bloqueado para escritura | El simulador devuelve denegación al vencer el tiempo de espera y admite el intento válido después de liberar el bloqueo |
+| Dos procesos con conexiones independientes | Una sola fila queda registrada para el evento compartido y ambos procesos terminan correctamente |
+
+SQLite guarda únicamente los identificadores ficticios de evento y solicitud, con una restricción de unicidad por cada identificador. Ambos se insertan en una sola fila. La concurrencia comprobada corresponde al registro de consumo en el laboratorio. Siguen pendientes la persistencia en PostgreSQL, la transacción de negocio junto con la auditoría, la conciliación de confirmación desconocida y la coordinación con la revocación de Supabase Auth. Q1 sigue pendiente de revisión independiente.
 
 ## Referencias
 

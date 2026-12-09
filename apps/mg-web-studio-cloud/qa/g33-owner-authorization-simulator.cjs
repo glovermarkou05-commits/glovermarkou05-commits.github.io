@@ -71,22 +71,33 @@ function matchesAuthorization(authorization, intent, identity, issuer, audience,
 const DENIED = Object.freeze({ simulated: false, decision: 'NO_GO' });
 const ACCEPTED = Object.freeze({ simulated: true, decision: 'NO_GO' });
 
+function createMemoryReceiptRecorder() {
+  const consumedEvents = new Set();
+  const recordedRequests = new Set();
+  return ({ eventId, requestId }) => {
+    if (consumedEvents.has(eventId) || recordedRequests.has(requestId)) return false;
+    consumedEvents.add(eventId);
+    recordedRequests.add(requestId);
+    return true;
+  };
+}
+
 // Review fixture only. Dependencies model a trusted issuer, clock and current
-// authority. The synchronous in-memory receipt is not a database transaction.
+// authority. The receipt is a standalone lab record with no business mutation.
 function createG33OwnerAuthorizationSimulator({
-  scope, publicKey, issuer, audience, nowSec, readFixtureAuthority
+  scope, publicKey, issuer, audience, nowSec, readFixtureAuthority,
+  recordFixtureReceipt = createMemoryReceiptRecorder()
 }) {
   if (scope !== 'G33_OFFLINE_ONLY' ||
       !(publicKey instanceof KeyObject) || publicKey.type !== 'public' ||
       publicKey.asymmetricKeyType !== 'ed25519' ||
       typeof issuer !== 'string' || !issuer ||
       typeof audience !== 'string' || !audience ||
-      typeof nowSec !== 'function' || typeof readFixtureAuthority !== 'function') {
+      typeof nowSec !== 'function' || typeof readFixtureAuthority !== 'function' ||
+      typeof recordFixtureReceipt !== 'function') {
     throw new TypeError('G33 requires offline fixtures and an Ed25519 public key');
   }
 
-  const consumedEvents = new Set();
-  const recordedRequests = new Set();
   let reviewing = false;
 
   function dryRun({ request, authenticatedIdentity, payload, signature } = {}) {
@@ -103,9 +114,9 @@ function createG33OwnerAuthorizationSimulator({
       const signedBytes = Buffer.from(payload);
       if (!verify(null, signedBytes, publicKey, signature)) return DENIED;
       const authorization = JSON.parse(signedBytes.toString('utf8'));
-      if (!matchesAuthorization(authorization, intent, identity, issuer, audience, nowSec()) ||
-          consumedEvents.has(authorization.eventId) ||
-          recordedRequests.has(intent.requestId)) return DENIED;
+      if (!matchesAuthorization(authorization, intent, identity, issuer, audience, nowSec())) {
+        return DENIED;
+      }
 
       const authority = readFixtureAuthority(Object.freeze({ ...identity, ...intent }));
       if (!exactRecord(authority, [
@@ -115,9 +126,10 @@ function createG33OwnerAuthorizationSimulator({
           authority.bindingVersion !== intent.expectedVersion ||
           !isFresh(authorization, nowSec())) return DENIED;
 
-      consumedEvents.add(authorization.eventId);
-      recordedRequests.add(intent.requestId);
-      return ACCEPTED;
+      const receipt = Object.freeze({
+        eventId: authorization.eventId, requestId: intent.requestId
+      });
+      return recordFixtureReceipt(receipt) === true ? ACCEPTED : DENIED;
     } catch {
       return DENIED;
     } finally {
