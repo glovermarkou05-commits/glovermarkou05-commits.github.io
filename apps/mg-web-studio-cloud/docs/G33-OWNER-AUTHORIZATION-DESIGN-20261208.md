@@ -22,7 +22,7 @@ El backend habitual carece de escritura sobre los vínculos OWNER y de membresí
 ## Decisión de autorización
 
 1. Validar firma y claims del JWT, incluidos emisor, audiencia, expiración, sujeto y sesión. Requerir estado activo de la misma sesión y un evento MFA reciente, verificado por el servidor, ligado al actor y a esa sesión. La propuesta conserva como máximo inicial los 300 segundos de G18, pendiente de aprobación. Un factor inscrito por sí solo es insuficiente.
-2. Resolver la pertenencia del beneficiario y la autoridad vigente del actor para delegar en la organización y el sitio concretos. La operación y las acciones delegadas quedan dentro del permiso explícito de delegación que apruebe el propietario del producto. Q1 debe decidir quién delega, qué cambios requieren segunda aprobación y cómo se gestiona la recuperación del último OWNER. Los casos sin regla aprobada se deniegan.
+2. Resolver la pertenencia del beneficiario y la autoridad vigente del actor para delegar en la organización y el sitio concretos. La operación y las acciones delegadas quedan dentro del permiso explícito de delegación que apruebe el propietario del producto. Solo el propietario del proyecto autoriza estos cambios. Q1 debe evaluar cómo se verifica esa autoridad y cómo se gestiona la recuperación del último OWNER. Los casos sin regla aprobada se deniegan.
 3. Dentro de una sola transacción, validar la vigencia y el alcance exacto de la autorización, comprobar el permiso y el estado actual bajo las reglas de concurrencia revisadas, consumir la autorización y guardar el cambio con su auditoría. La ausencia de vínculo se serializa mediante una clave estable del ámbito y una restricción de unicidad. La protección contra repetición y la deduplicación de solicitudes deben cubrir también llamadas simultáneas.
 4. Registrar un identificador de correlación, actor Auth, principal técnico, alcance, operación, resultado y referencias de auditoría según la política de privacidad. Excluir JWT, secretos MFA, contraseñas y el comprobante completo de los registros. Ante confirmación desconocida, conciliar con el resultado persistido de la solicitud antes de reintentar. Una solicitud repetida con parámetros distintos se rechaza.
 
@@ -97,7 +97,11 @@ Para emitir el dictamen Q1, el revisor independiente de bases de datos y segurid
 
 ## Revisión integral del propietario
 
-El propietario confirmó que revisará todo el expediente. Su revisión abarca el diseño para conceder o retirar OWNER, las evidencias de laboratorio, los ocho hallazgos de G32 y las condiciones de paso a QA. Queda pendiente registrar su decisión sobre cada hallazgo y las observaciones que requieran corrección. El protocolo V93/V95 del seguimiento formal mantiene pendiente el dictamen técnico independiente de Q1.
+El propietario da el visto bueno al diseño G33 y autoriza la revisión técnica independiente Q1. Solo el propietario del proyecto podrá autorizar concesiones, modificaciones o retiros de OWNER. Los cambios de OWNER siguen deshabilitados y el despliegue permanece en NO_GO.
+
+Las 39 comprobaciones de laboratorio respaldan el avance. G32-F04 permanece abierto y el propietario no acepta el riesgo residual. Para cerrar el hallazgo se requiere evidencia del resultado cuando se revoca la sesión mientras se confirma un cambio de OWNER.
+
+Se solicita designar a un revisor de bases de datos y seguridad ajeno a la implementación. Su dictamen en el seguimiento formal debe identificar la versión revisada, la evidencia examinada, los hallazgos pendientes y la conclusión de Q1. El propietario evaluará la migración a QA cuando disponga del dictamen favorable de Q1 y de la evidencia de restauración y reversión de Q2. Producción continúa en NO_GO.
 
 ## Referencias
 
