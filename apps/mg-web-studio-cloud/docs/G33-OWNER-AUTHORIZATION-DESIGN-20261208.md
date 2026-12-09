@@ -87,7 +87,13 @@ La [ejecución de concurrencia G33](https://github.com/glovermarkou05-commits/gl
 | `COMMIT` | La segunda sesión se desbloquea y deniega el cambio porque la versión esperada quedó desactualizada. Solo se conservan el comprobante y la auditoría de la primera. |
 | `ROLLBACK` | La segunda sesión se desbloquea y confirma su cambio con la versión aún vigente. Solo se conservan su comprobante y su auditoría. |
 
-Esta evidencia cubre coordinación entre sesiones sobre el mismo vínculo ficticio. Siguen pendientes la integración con el almacén real, la pérdida de respuesta después de `COMMIT` y la revocación de Supabase Auth frente a la transacción. Se mantiene Q1 pendiente de revisión independiente y despliegue en NO_GO.
+Esta evidencia cubre coordinación entre sesiones sobre el mismo vínculo ficticio. Siguen pendientes la integración con el almacén real y la revocación de Supabase Auth frente a la transacción. Se mantiene Q1 pendiente de revisión independiente y despliegue en NO_GO.
+
+## Recuperación del resultado y revisión Q1
+
+La [ejecución G33 del commit 8ddafc17](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48208407441) descartó la respuesta de la operación en el cliente de prueba. Una conexión posterior recuperó el resultado por solicitud, evento y auditoría. El reintento conservó la versión 5 y un solo registro de auditoría. Se simuló el descarte de la respuesta en la aplicación después de una ejecución exitosa. La interrupción de red durante COMMIT queda fuera de la evidencia.
+
+Para emitir el dictamen Q1, el revisor independiente de bases de datos y seguridad debe identificar la versión revisada, evaluar las facultades de delegación, la procedencia de la identidad y del MFA, y el tratamiento de la revocación concurrente. Debe registrar la decisión, los hallazgos abiertos y las condiciones para pasar a recuperación y migración de QA. El [seguimiento formal](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/issues/8) mantiene pendiente la designación del revisor.
 
 ## Referencias
 
