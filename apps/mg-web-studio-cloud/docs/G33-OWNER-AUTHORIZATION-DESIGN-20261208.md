@@ -47,6 +47,14 @@ El orden verificable de retiro interno y cambio debe expresarse por una propieda
 
 Q1 queda pendiente de revisión independiente. Para avanzar a Q3, Q2 debe aportar recuperación específica de MG Web Studio Auth QA, restauración aislada y rollback revisado. G32-F05 a F08 conservan seguimiento en G32. V67 formal permanece en 0/32 y el [PR #7](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/pull/7) sigue en borrador.
 
+## Evidencia de simulación local
+
+La [simulación G33](../qa/g33-owner-authorization-simulator.cjs) verifica un comprobante Ed25519 con una clave pública fijada en la configuración y exige coincidencia exacta con la identidad y el alcance de la solicitud. Las identidades, la sesión, el evento MFA y la autoridad vigente proceden de fixtures. La clave privada se genera para las pruebas. El límite de 30 segundos del comprobante es un parámetro del laboratorio, pendiente de revisión Q1. Para Ed25519 se usa la [API criptográfica de Node.js](https://nodejs.org/api/crypto.html#cryptoverifyalgorithm-data-key-signature-callback).
+
+Las [25 pruebas locales](../tests/g33-owner-authorization-simulator.test.cjs) pasaron con Node.js 24.22.3. Cubren firma, identidad, MFA y vigencia, organización y sitio, permiso de delegación, versiones, concesión, actualización, revocación y consumo único de evento y solicitud en memoria. Se reproducen desde el directorio de esta aplicación con `node --test tests/g33-owner-authorization-simulator.test.cjs`.
+
+El registro de consumo existe durante la instancia local y modela el rechazo de duplicados. Falta demostrar persistencia, concurrencia entre procesos, transacción de negocio con auditoría, conciliación de confirmación desconocida y coordinación con revocación de Supabase Auth. Q1 sigue pendiente de revisión independiente.
+
 ## Referencias
 
 - [G18 · Revocación y permisos OWNER](G18-OWNER-REVOCATION-PRECOMMIT-QA-20261207.md)
