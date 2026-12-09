@@ -103,6 +103,18 @@ Las 39 comprobaciones de laboratorio respaldan el avance. G32-F04 permanece abie
 
 Se solicita designar a un revisor de bases de datos y seguridad ajeno a la implementación. Su dictamen en el seguimiento formal debe identificar la versión revisada, la evidencia examinada, los hallazgos pendientes y la conclusión de Q1. El propietario evaluará la migración a QA cuando disponga del dictamen favorable de Q1 y de la evidencia de restauración y reversión de Q2. Producción continúa en NO_GO.
 
+## Evidencia para la revisión de Q2 por el propietario
+
+El [ensayo V94B](V94B-RESULTADO-ENSAYO-PG17-MG-COMPLETO-20261101.md) restauró el esquema sintético V45 entre dos clústeres aislados de PostgreSQL 17.11. Pasaron 17 comprobaciones de contrato y 56 de pgTAP. G33 comprobó la reversión de una transacción ficticia. El [registro G32-F06](../qa/g32-qa-implementation-approval-hold.json) mantiene pendiente la recuperación del proyecto alojado MG WEB STUDIO AUTH QA y la reversión de la migración candidata de OWNER.
+
+| Punto que debe poder verificar el propietario | Evidencia pendiente para Q2 |
+| --- | --- |
+| Origen y alcance del respaldo | Identificador del proyecto QA, fecha, versión, alcance, exclusiones y referencia privada del respaldo verificable. |
+| Recuperación en un destino aislado | Identificador del destino, resultado de restauración y comparación de tablas, datos, restricciones, privilegios, RLS y auditoría con el inventario de origen. Registrar diferencias y su resolución. |
+| Reversión de la migración candidata | Versión exacta de la migración y de la CLI utilizada, estado previo del destino restaurado, resultado de aplicar y revertir el cambio en esa copia, y comparación final que compruebe la conservación de los datos y el historial. |
+
+Q2 queda pendiente de autorización y ejecución. Este cotejo es documental. Q1 conserva su propio dictamen pendiente y G32-F04 continúa abierto.
+
 ## Referencias
 
 - [G18 · Revocación y permisos OWNER](G18-OWNER-REVOCATION-PRECOMMIT-QA-20261207.md)
