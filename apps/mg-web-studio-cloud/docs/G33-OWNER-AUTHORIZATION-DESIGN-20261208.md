@@ -61,7 +61,22 @@ Las [30 pruebas locales](../tests/g33-owner-authorization-simulator.test.cjs) pa
 | Archivo bloqueado para escritura | El simulador devuelve denegación al vencer el tiempo de espera y admite el intento válido después de liberar el bloqueo |
 | Dos procesos con conexiones independientes | Una sola fila queda registrada para el evento compartido y ambos procesos terminan correctamente |
 
-SQLite guarda únicamente los identificadores ficticios de evento y solicitud, con una restricción de unicidad por cada identificador. Ambos se insertan en una sola fila. La concurrencia comprobada corresponde al registro de consumo en el laboratorio. Siguen pendientes la persistencia en PostgreSQL, la transacción de negocio junto con la auditoría, la conciliación de confirmación desconocida y la coordinación con la revocación de Supabase Auth. Q1 sigue pendiente de revisión independiente.
+SQLite guarda únicamente los identificadores ficticios de evento y solicitud, con una restricción de unicidad por cada identificador. Ambos se insertan en una sola fila. La concurrencia comprobada corresponde al registro de consumo en el laboratorio. Q1 sigue pendiente de revisión independiente.
+
+## Evidencia PostgreSQL 17 desechable
+
+[GitHub Actions G33](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48198830795) terminó correctamente en el commit `cfc8958150bb`. Los registros confirman 30/30 pruebas Node.js y 6/6 comprobaciones del [fixture PostgreSQL](../qa/g33-pg17-owner-atomicity-fixture.sql). El fixture usa datos ficticios y tablas temporales de una sola sesión en un contenedor exclusivo de la ejecución.
+
+| Comprobación PostgreSQL | Resultado observado |
+| --- | --- |
+| Confirmación | Quedaron el comprobante, el cambio ficticio y el registro de auditoría con valores anterior y nuevo |
+| Duplicado | Se rechazaron tanto el evento reutilizado como la solicitud reutilizada |
+| Versión vencida | Se rechazó una actualización con una versión previa del vínculo |
+| Fallo de auditoría | La restricción de auditoría revirtió el comprobante y el cambio dentro del bloque transaccional |
+| Reversión explícita | `ROLLBACK` descartó los tres cambios |
+| Reintento | La misma solicitud pudo confirmarse tras la reversión y conservó el historial previo |
+
+Las comprobaciones PostgreSQL y las de firma y sesión del simulador se ejecutan por separado. Sigue pendiente integrarlas con el almacén real y verificar concurrencia entre sesiones de PostgreSQL, conciliación de confirmación desconocida y revocación de Supabase Auth frente a COMMIT. El estado de despliegue continúa en NO_GO.
 
 ## Referencias
 
