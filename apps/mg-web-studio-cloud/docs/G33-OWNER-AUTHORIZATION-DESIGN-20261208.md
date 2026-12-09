@@ -1,0 +1,54 @@
+# G33 — Diseño para autorizar cambios de OWNER
+
+**Fecha** 8 de diciembre de 2026 · **Proyecto** MG Web Studio Auth QA · **Estado** Borrador para revisión Q1 · **Despliegue** NO_GO
+
+[G32](G32-BACKEND-IDENTITY-QA-HANDOFF-20261208.md) registró 448/448 pruebas en PostgreSQL 17 desechable y confirmó que el modelo candidato permite cambios de OWNER sin verificar la autorización de negocio. Este diseño propone cerrar G32-F01 y atribuir el cambio al actor correcto en G32-F02. G32-F04 queda abierto hasta demostrar cómo se coordina la revocación con la confirmación de la transacción. La [decisión de aprobación G32](../qa/g32-qa-implementation-approval-hold.json) sigue vigente.
+
+## Límite de confianza
+
+El servidor recibe la operación solicitada, el beneficiario, la organización, el sitio y un identificador de solicitud. Deriva el actor y la sesión del JWT verificado y comprueba su correspondencia con la fuente de sesión activa. El beneficiario y el alcance se resuelven contra datos privados del producto. La identidad de conexión PostgreSQL se conserva como dato de auditoría independiente del sujeto Auth.
+
+El backend habitual carece de escritura sobre los vínculos OWNER y de membresía en los roles que los escriben. La única ruta de negocio para conceder, modificar o revocar OWNER es un comando privado con permisos limitados, accesible únicamente a un ejecutor dedicado. La frontera de base de datos acepta una autorización verificable emitida por un componente de confianza separado del ejecutor SQL. Esa autorización vincula emisor, destinatario, actor, sesión, evento MFA, operación, beneficiario, organización, sitio, identificador y vencimiento, junto con la versión esperada del vínculo cuando aplique. El ejecutor carece del material que permite emitirla. La revisión DBA debe resolver el mecanismo de verificación, la custodia de claves, la rotación y el inventario de privilegios efectivos antes de preparar una migración.
+
+| Actor o componente | Acceso necesario | Límite que debe verificar DBA |
+| --- | --- | --- |
+| Cliente y Data API | Solicitar una operación por el servidor | Sin acceso al comando privado ni escritura o delegación sobre vínculos |
+| Backend habitual | Procesar flujos ordinarios | Sin escritura ni membresía directa o transitiva en roles escritores |
+| Verificador de identidad y MFA | Consultar evidencias confiables y emitir autorización limitada | Sin escritura de vínculos ni acceso general a esquemas Auth |
+| Ejecutor dedicado | Invocar el comando delimitado | Sin escritura directa, emisión de autorizaciones, DDL ni delegación |
+| Rol interno sin LOGIN | Efectuar únicamente los cambios previstos por el comando | Propiedad y permisos acotados, objetos calificados, ruta de búsqueda fija y revisión de RLS y ACL efectivas |
+| Escritor de auditoría G31 | Registrar el cambio confirmado mediante el mecanismo privado | Sin capacidad de conceder OWNER ni acceso desde roles de aplicación |
+
+## Decisión de autorización
+
+1. Validar firma y claims del JWT, incluidos emisor, audiencia, expiración, sujeto y sesión. Requerir estado activo de la misma sesión y un evento MFA reciente, verificado por el servidor, ligado al actor y a esa sesión. La propuesta conserva como máximo inicial los 300 segundos de G18, pendiente de aprobación. Un factor inscrito por sí solo es insuficiente.
+2. Resolver la pertenencia del beneficiario y la autoridad vigente del actor para delegar en la organización y el sitio concretos. La operación y las acciones delegadas quedan dentro del permiso explícito de delegación que apruebe el propietario del producto. Q1 debe decidir quién delega, qué cambios requieren segunda aprobación y cómo se gestiona la recuperación del último OWNER. Los casos sin regla aprobada se deniegan.
+3. Dentro de una sola transacción, validar la vigencia y el alcance exacto de la autorización, comprobar el permiso y el estado actual bajo las reglas de concurrencia revisadas, consumir la autorización y guardar el cambio con su auditoría. La ausencia de vínculo se serializa mediante una clave estable del ámbito y una restricción de unicidad. La protección contra repetición y la deduplicación de solicitudes deben cubrir también llamadas simultáneas.
+4. Registrar un identificador de correlación, actor Auth, principal técnico, alcance, operación, resultado y referencias de auditoría según la política de privacidad. Excluir JWT, secretos MFA, contraseñas y el comprobante completo de los registros. Ante confirmación desconocida, conciliar con el resultado persistido de la solicitud antes de reintentar. Una solicitud repetida con parámetros distintos se rechaza.
+
+## Revocación y confirmación
+
+| Evento | Comportamiento exigido | Evidencia pendiente |
+| --- | --- | --- |
+| Retiro de OWNER en el almacén de negocio | El retiro y las operaciones que dependen del mismo permiso comparten la coordinación transaccional. Si el retiro se confirma primero, la operación se deniega. | Demostrar ambos órdenes con el almacén candidato y verificar que todas las rutas de escritura respetan la misma regla |
+| Invalidez detectada antes de confirmar | Abortar y mantener el vínculo, el consumo de autorización y el historial de cambios confirmados consistentes | Comprobar rollback y política de reintentos |
+| Revocación en Supabase Auth durante la confirmación de negocio | Mantener deshabilitada la escritura privilegiada mientras falte una garantía de coordinación o una decisión de riesgo formal sobre la ventana residual | Identificar una interfaz soportada y demostrar las rutas relevantes de revocación. Una consulta Auth previa y un bloqueo local protegen ámbitos distintos |
+
+El orden verificable de retiro interno y cambio debe expresarse por una propiedad de concurrencia, con criterios de confirmación y reintento documentados. Si Q1 prefiere un mecanismo compensatorio para Auth externo, deberá aprobar por separado qué efectos son reversibles, cómo se identifica y mide la ventana residual y cuándo se detiene la operación. La aceptación de compensación no acredita atomicidad distribuida.
+
+## Criterios de revisión y aceptación
+
+| Control | Resultado esperado para el candidato | Revisión |
+| --- | --- | --- |
+| G32-F01 · Privilegios efectivos | La operación autorizada solo es accesible por el comando delimitado. El backend habitual, la Data API y el ejecutor carecen de escritura directa y de membresías que la permitan. | DBA |
+| G32-F02 · Identidad y ámbito | El actor auditado coincide con el sujeto autenticado, con comprobante vigente de esa sesión y con permiso de delegación aplicable al cambio. Las solicitudes incompletas, vencidas o fuera del ámbito se deniegan sin efecto. | Seguridad y producto |
+| G32-F03 · Controles privilegiados | El catálogo confirma la propiedad, ACL, RLS, ruta de búsqueda, membresías y roles dedicados esperados. El cambio y la auditoría confirmada se guardan juntos. | DBA y Seguridad |
+| G32-F04 · Revocación, rollback y repetición | Un fallo revierte los efectos de negocio y auditoría confirmada. La concurrencia, el retiro de permisos y la confirmación desconocida respetan la política aprobada. La revocación Auth se acepta solo con evidencia y decisión explícitas. | Seguridad y DBA |
+
+Q1 queda pendiente de revisión independiente. Para avanzar a Q3, Q2 debe aportar recuperación específica de MG Web Studio Auth QA, restauración aislada y rollback revisado. G32-F05 a F08 conservan seguimiento en G32. V67 formal permanece en 0/32 y el [PR #7](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/pull/7) sigue en borrador.
+
+## Referencias
+
+- [G18 · Revocación y permisos OWNER](G18-OWNER-REVOCATION-PRECOMMIT-QA-20261207.md)
+- [Supabase · Sesiones de usuario](https://supabase.com/docs/guides/auth/sessions)
+- [PostgreSQL 17 · Bloqueos explícitos](https://www.postgresql.org/docs/17/explicit-locking.html)
