@@ -1,0 +1,46 @@
+name: MG G33 OWNER fixture atomicity
+on:
+  push:
+    branches:
+      - docs/mg-g33-owner-authorization-design-20261208
+    paths:
+      - .github/workflows/mg-g33-disposable-owner-atomicity.yml
+      - apps/mg-web-studio-cloud/qa/g33-pg17-owner-atomicity-fixture.sql
+      - apps/mg-web-studio-cloud/qa/g33-owner-authorization-simulator.cjs
+      - apps/mg-web-studio-cloud/qa/g33-sqlite-fixture-receipts.cjs
+      - apps/mg-web-studio-cloud/tests/g33-owner-authorization-simulator.test.cjs
+permissions:
+  contents: read
+jobs:
+  disposable-owner-fixture:
+    if: github.repository == 'glovermarkou05-commits/glovermarkou05-commits.github.io' && github.ref == 'refs/heads/docs/mg-g33-owner-authorization-design-20261208'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: g33_disposable
+          POSTGRES_USER: g33_fixture
+          POSTGRES_PASSWORD: g33-synthetic-ci-fixture
+        options: >-
+          --health-cmd "pg_isready -U g33_fixture -d g33_disposable"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Check offline authorization and SQLite receipts
+        run: node --test apps/mg-web-studio-cloud/tests/g33-owner-authorization-simulator.test.cjs
+      - name: Verify changes and audit using temporary PostgreSQL tables
+        env:
+          FIXTURE_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          test -n "$FIXTURE_CONTAINER"
+          docker exec -i "$FIXTURE_CONTAINER" psql -X -w -U g33_fixture -d g33_disposable \
+            < apps/mg-web-studio-cloud/qa/g33-pg17-owner-atomicity-fixture.sql
