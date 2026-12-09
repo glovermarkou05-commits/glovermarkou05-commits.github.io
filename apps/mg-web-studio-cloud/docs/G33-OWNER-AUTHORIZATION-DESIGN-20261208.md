@@ -76,7 +76,18 @@ SQLite guarda únicamente los identificadores ficticios de evento y solicitud, c
 | Reversión explícita | `ROLLBACK` descartó los tres cambios |
 | Reintento | La misma solicitud pudo confirmarse tras la reversión y conservó el historial previo |
 
-Las comprobaciones PostgreSQL y las de firma y sesión del simulador se ejecutan por separado. Sigue pendiente integrarlas con el almacén real y verificar concurrencia entre sesiones de PostgreSQL, conciliación de confirmación desconocida y revocación de Supabase Auth frente a COMMIT. El estado de despliegue continúa en NO_GO.
+Las comprobaciones PostgreSQL y las de firma y sesión del simulador se ejecutan por separado.
+
+## Concurrencia entre sesiones PostgreSQL
+
+La [ejecución de concurrencia G33](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/actions/runs/48208086056) sobre `91e5334591ad` reutiliza el fixture anterior en un esquema compartido dentro de la base desechable de CI. El resto de las pruebas conserva los mismos datos sintéticos. El [cliente de prueba](../qa/g33-pg17-owner-concurrency.py) abre dos sesiones de escritura y una de observación. La tercera usa [`pg_blocking_pids`](https://www.postgresql.org/docs/17/functions-info.html) para exigir evidencia del bloqueo antes de liberar la primera sesión. También comprueba que el vínculo, los comprobantes y la auditoría sin confirmar todavía no son visibles.
+
+| Resultado de la primera sesión | Resultado de la segunda sesión y del registro |
+| --- | --- |
+| `COMMIT` | La segunda sesión se desbloquea y deniega el cambio porque la versión esperada quedó desactualizada. Solo se conservan el comprobante y la auditoría de la primera. |
+| `ROLLBACK` | La segunda sesión se desbloquea y confirma su cambio con la versión aún vigente. Solo se conservan su comprobante y su auditoría. |
+
+Esta evidencia cubre coordinación entre sesiones sobre el mismo vínculo ficticio. Siguen pendientes la integración con el almacén real, la pérdida de respuesta después de `COMMIT` y la revocación de Supabase Auth frente a la transacción. Se mantiene Q1 pendiente de revisión independiente y despliegue en NO_GO.
 
 ## Referencias
 
