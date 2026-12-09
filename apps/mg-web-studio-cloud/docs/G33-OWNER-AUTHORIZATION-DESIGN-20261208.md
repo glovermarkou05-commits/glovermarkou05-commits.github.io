@@ -95,6 +95,10 @@ La [ejecución G33 del commit 8ddafc17](https://github.com/glovermarkou05-commit
 
 Para emitir el dictamen Q1, el revisor independiente de bases de datos y seguridad debe identificar la versión revisada, evaluar las facultades de delegación, la procedencia de la identidad y del MFA, y el tratamiento de la revocación concurrente. Debe registrar la decisión, los hallazgos abiertos y las condiciones para pasar a recuperación y migración de QA. El [seguimiento formal](https://github.com/glovermarkou05-commits/glovermarkou05-commits.github.io/issues/8) mantiene pendiente la designación del revisor.
 
+## Revisión integral del propietario
+
+El propietario confirmó que revisará todo el expediente. Su revisión abarca el diseño para conceder o retirar OWNER, las evidencias de laboratorio, los ocho hallazgos de G32 y las condiciones de paso a QA. Queda pendiente registrar su decisión sobre cada hallazgo y las observaciones que requieran corrección. El protocolo V93/V95 del seguimiento formal mantiene pendiente el dictamen técnico independiente de Q1.
+
 ## Referencias
 
 - [G18 · Revocación y permisos OWNER](G18-OWNER-REVOCATION-PRECOMMIT-QA-20261207.md)
