@@ -122,8 +122,31 @@ def verify_concurrent_change(container_id, version, active_before, confirm_holde
     print(f"G33 PG17 CONCURRENCY PASS {scenario}: waiting result and one committed change")
 
 
+
+def verify_missing_acknowledgment(container_id):
+    # Discard the response at the application boundary after submitting the change.
+    command = "SELECT g33_owner_lab.apply_fixture_change('ack-event','ack-request',4,true,'grant')"
+    subprocess.run([*psql(container_id, "g33-unacknowledged"), "-c", command],
+                   stdout=subprocess.DEVNULL, check=True, timeout=8)
+    reconciled = observe(container_id, """
+        SELECT count(*) = 1 FROM g33_owner_lab.fixture_receipts r
+        JOIN g33_owner_lab.fixture_audit a USING (request_id)
+        WHERE r.request_id = 'ack-request' AND r.event_id = 'ack-event'
+          AND a.subject = 'synthetic-subject' AND a.old_version = 4
+          AND a.new_version = 5 AND a.new_active AND a.detail = 'grant';
+    """)
+    require(reconciled == "t", "missing acknowledgment could not be reconciled")
+    require(observe(container_id, command) == "f", "retry unexpectedly reapplied change")
+    require(observe(container_id, """
+        SELECT version = 5 AND active AND
+          (SELECT count(*) FROM g33_owner_lab.fixture_audit WHERE request_id = 'ack-request') = 1
+        FROM g33_owner_lab.fixture_owner WHERE subject = 'synthetic-subject';
+    """) == "t", "retry changed the reconciled result")
+    print("G33 PG17 PASS missing acknowledgment reconciled once")
+
 if __name__ == "__main__":
     fixture_container = os.environ.get("FIXTURE_CONTAINER", "")
     require(re.fullmatch(r"[0-9a-f]{64}", fixture_container), "missing CI service container ID")
     verify_concurrent_change(fixture_container, version=2, active_before=False, confirm_holder=True)
     verify_concurrent_change(fixture_container, version=3, active_before=True, confirm_holder=False)
+    verify_missing_acknowledgment(fixture_container)
