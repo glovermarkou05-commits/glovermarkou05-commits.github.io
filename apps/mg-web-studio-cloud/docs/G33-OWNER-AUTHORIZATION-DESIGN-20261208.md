@@ -113,7 +113,7 @@ El [ensayo V94B](V94B-RESULTADO-ENSAYO-PG17-MG-COMPLETO-20261101.md) restauró e
 | Recuperación en un destino aislado | Identificador del destino, resultado de restauración y comparación de tablas, datos, restricciones, privilegios, RLS y auditoría con el inventario de origen. Registrar diferencias y su resolución. |
 | Reversión de la migración candidata | Versión exacta de la migración y de la CLI utilizada, estado previo del destino restaurado, resultado de aplicar y revertir el cambio en esa copia, y comparación final que compruebe la conservación de los datos y el historial. |
 
-Q2 queda pendiente de autorización y ejecución. Este cotejo es documental. Q1 conserva su propio dictamen pendiente y G32-F04 continúa abierto.
+El propietario completó la revisión documental del expediente G33 y manifestó su conformidad con los criterios de Q2 recogidos en la revisión `b5b08fca3d5a`. La ejecución del ensayo de respaldo, restauración y reversión de Q2 queda pendiente de autorización. Q1 conserva su propio dictamen pendiente y G32-F04 continúa abierto.
 
 ## Referencias
 
